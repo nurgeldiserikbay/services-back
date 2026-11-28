@@ -4,6 +4,10 @@
 **Status:** living acceptance register; statuses are evidence-based, not a claim that CI is green.
 **Baseline:** 2026-11-15. Previous 85% estimate is historical and **not verified**; do not treat it as a calculated completion percentage.
 
+### 2026-11-28 — bilateral declined receipt actual Chrome UI
+- [x] Second guest wizard uses fresh document and delivered OTP; actual seller decline and guest receipt refresh, terminal control isolation, PostgreSQL and outbox verified. [PR #265](https://github.com/nurgeldiserikbay/services-front/pull/265), [CI #46154325223 PASS](https://github.com/nurgeldiserikbay/services-front/actions/runs/46154325223), merge `9c2f6d73e5311a4a6bfa2b2818f59474392d648c`.
+- Strict acceptance remains 29/117; prioritize isolated interactive demo and missing functional modules over incremental duplicate browser coverage.
+
 ### 2026-11-28 — seller declines guest request through actual Chrome inbox
 - [x] Independent guest request created via real BFF using disposable verified proof; authenticated seller clicks decline on exact pending request, PostgreSQL DECLINED/version 2, guest scoped HTTP status and exact safe outbox verified. [Frontend PR #263](https://github.com/nurgeldiserikbay/services-front/pull/263), [CI #46133429634 PASS](https://github.com/nurgeldiserikbay/services-front/actions/runs/46133429634), merge `68aec4db8995dda96e76d736f809f9e5941897ab`.
 - Actual guest declined receipt UI, cancellation scenarios, real login issuance and production ingress/provider approval remain OPEN. Strict acceptance 29/117.
