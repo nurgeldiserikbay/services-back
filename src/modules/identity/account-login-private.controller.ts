@@ -26,15 +26,19 @@ export class AccountLoginPrivateController{
   @Body() body:unknown):Promise<{session_token:string;expires_in_seconds:number}>{
   requirePrivateAccountLoginAccess(access);
   if(!body||typeof body!=='object'||Array.isArray(body)||
-   Object.keys(body).sort().join(',')!=='challenge_id,channel,code')
+   !['challenge_id,channel,code','challenge_id,channel,code,privacy_version,terms_version'].includes(Object.keys(body).sort().join(',')))
    throw new UnauthorizedException('Invalid or expired verification code');
   const input=body as Record<string,unknown>;
   if(typeof input.challenge_id!=='string'||!UUID.test(input.challenge_id)||
    (input.channel!=='EMAIL'&&input.channel!=='SMS')||
    typeof input.code!=='string'||!/^[0-9]{6}$/.test(input.code))
    throw new UnauthorizedException('Invalid or expired verification code');
+  const signup=Object.hasOwn(input,'terms_version');
+  if(signup&&(typeof input.terms_version!=='string'||typeof input.privacy_version!=='string'))
+   throw new UnauthorizedException('Invalid or expired verification code');
   const verified=await this.signIn.signIn({
    challengeId:input.challenge_id,channel:input.channel,code:input.code,
+   ...(signup?{signupConsent:{termsVersion:input.terms_version as string,privacyVersion:input.privacy_version as string}}:{}),
   });
   if(!verified)throw new UnauthorizedException('Invalid or expired verification code');
   return {session_token:verified.sessionToken,
