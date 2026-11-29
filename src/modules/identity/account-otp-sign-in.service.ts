@@ -11,6 +11,7 @@ export type AccountSignInAttempt=Readonly<{
   challengeId:unknown;
   channel:AccountOtpChannel;
   code:unknown;
+  signupConsent?:{termsVersion:string;privacyVersion:string};
 }>;
 type Secrets=Readonly<{
   otpPepper:Buffer;contactPepper:Buffer;contactKey:Buffer;sessionPepper:Buffer;
@@ -43,6 +44,14 @@ export class AccountOtpSignInService{
        typeof attempt.code!=='string'||!/^[0-9]{6}$/.test(attempt.code))
       return null;
 
+    if(attempt.signupConsent){
+      const {termsVersion,privacyVersion}=attempt.signupConsent;
+      if(process.env.SERVICES_ENABLE_ACCOUNT_SIGNUP_HTTP!=='enabled'||
+         !/^[A-Za-z0-9._-]{1,40}$/.test(termsVersion)||
+         !/^[A-Za-z0-9._-]{1,40}$/.test(privacyVersion)||
+         termsVersion!==process.env.ACCOUNT_CURRENT_TERMS_VERSION||
+         privacyVersion!==process.env.ACCOUNT_CURRENT_PRIVACY_VERSION)return null;
+    }
     try{
       const secrets=this.loadSecrets();
       return await this.db.transaction(client=>
