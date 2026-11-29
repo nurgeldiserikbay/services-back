@@ -4,6 +4,15 @@
 **Status:** living acceptance register; statuses are evidence-based, not a claim that CI is green.
 **Baseline:** 2026-11-15. Previous 85% estimate is historical and **not verified**; do not treat it as a calculated completion percentage.
 
+### 2026-11-29 — account registration and local demo evidence
+- [x] Private Nest/PostgreSQL signup with isolated OTP delivery and explicit current consent versions, stale consent and replay denial: [Frontend PR #268](https://github.com/nurgeldiserikbay/services-front/pull/268), [CI PASS](https://github.com/nurgeldiserikbay/services-front/actions/runs/46238077099).
+- [x] Signup consent UI and BFF merged: [PR #269](https://github.com/nurgeldiserikbay/services-front/pull/269), [CI PASS](https://github.com/nurgeldiserikbay/services-front/actions/runs/46238365135).
+- [x] Isolated real Chrome signup, OTP, secure HttpOnly session, account home and logout: [PR #270](https://github.com/nurgeldiserikbay/services-front/pull/270), [CI PASS](https://github.com/nurgeldiserikbay/services-front/actions/runs/46240650208).
+- [x] Cold Docker catalog stack with PostgreSQL, public web and admin shell: [Docs PR #20](https://github.com/nurgeldiserikbay/services/pull/20), [CI PASS](https://github.com/nurgeldiserikbay/services/actions/runs/46168571747).
+- [ ] Opt-in Docker account demo: PR #21 merged despite failed browser check; [PR #22](https://github.com/nurgeldiserikbay/services/pull/22), [latest known CI failure](https://github.com/nurgeldiserikbay/services/actions/runs/46288088357), signup radio renders but consent controls never appear. Do not count as accepted or disable its test.
+- [ ] Production OTP provider, approved legal texts, trusted ingress, staging and complete acceptance remain open.
+- Strict acceptance stays 29/117. Prioritize professional/company functional journeys and API inventory independently of the Docker hydration blocker.
+
 ### 2026-11-28 — bilateral declined receipt actual Chrome UI
 - [x] Second guest wizard uses fresh document and delivered OTP; actual seller decline and guest receipt refresh, terminal control isolation, PostgreSQL and outbox verified. [PR #265](https://github.com/nurgeldiserikbay/services-front/pull/265), [CI #46154325223 PASS](https://github.com/nurgeldiserikbay/services-front/actions/runs/46154325223), merge `9c2f6d73e5311a4a6bfa2b2818f59474392d648c`.
 - Strict acceptance remains 29/117; prioritize isolated interactive demo and missing functional modules over incremental duplicate browser coverage.
