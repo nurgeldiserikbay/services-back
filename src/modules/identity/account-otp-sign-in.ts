@@ -24,7 +24,7 @@ export type PrivateAccountSignIn=Readonly<{
  * user matches. This prevents challenge replay / account enumeration.
  */
 export async function signInWithVerifiedAccountOtp(
-  db:Db,input:{challengeId:unknown;channel:AccountOtpChannel;code:unknown},
+  db:Db,input:{challengeId:unknown;channel:AccountOtpChannel;code:unknown;signupConsent?:{termsVersion:string;privacyVersion:string}},
   keys:Secrets,
 ):Promise<PrivateAccountSignIn|null>{
   const buffers=[keys.otpPepper,keys.contactPepper,keys.contactKey,keys.sessionPepper];
@@ -32,8 +32,10 @@ export async function signInWithVerifiedAccountOtp(
      buffers.some((k,i)=>buffers.some((other,j)=>j>i&&timingSafeEqual(k,other))))
     throw new Error('account_sign_in_secrets_unavailable');
 
+  const consent=input.signupConsent;
+  if(consent&&(!/^[A-Za-z0-9._-]{1,40}$/.test(consent.termsVersion)||! /^[A-Za-z0-9._-]{1,40}$/.test(consent.privacyVersion)))return null;
   const receipt=await consumeAccountOtpChallenge(
-    db,input.challengeId,'SIGN_IN',input.channel,input.code,keys.otpPepper);
+    db,input.challengeId,consent?'SIGN_UP':'SIGN_IN',input.channel,input.code,keys.otpPepper);
   if(!receipt)return null;
   const data=await db.query<{contact_cipher:string}>(`
     SELECT contact_cipher FROM account_auth_challenges
@@ -66,16 +68,28 @@ export async function signInWithVerifiedAccountOtp(
   if(!timingSafeEqual(Buffer.from(digest,'hex'),
       Buffer.from(receipt.contactDigest,'hex')))return null;
 
-  // Contact is verified by this SIGN_IN challenge, but the User itself must
-  // be ACTIVE. No implicit signup, guest promotion, or case-insensitive
-  // contact guessing. Signup/contact normalization require separate policy.
+  // Explicit signup is separate from sign-in. A conflict never authenticates
+  // an existing account or restores a suspended/deleted identity.
   const field=input.channel==='EMAIL'?'email':'phone';
-  const matched=await db.query<{id:string}>(`
-    SELECT id::text FROM users
-    WHERE "${field}"=$1 AND status='ACTIVE'
-    FOR SHARE
-  `,[contact]);
-  const userId=matched.rows[0]?.id;
+  let userId:string|undefined;
+  if(consent){
+    const created=await db.query<{id:string}>(`
+      INSERT INTO users(id,"${field}") VALUES($1::uuid,$2)
+      ON CONFLICT ("${field}") DO NOTHING RETURNING id::text
+    `,[randomUUID(),contact]);
+    userId=created.rows[0]?.id;
+    if(!userId)return null;
+    await db.query('INSERT INTO persons(id,user_id) VALUES($1::uuid,$2::uuid)',[randomUUID(),userId]);
+    await db.query(`
+      INSERT INTO account_consents(id,user_id,kind,version)
+      VALUES($1::uuid,$2::uuid,'TERMS',$3),($4::uuid,$2::uuid,'PRIVACY',$5)
+    `,[randomUUID(),userId,consent.termsVersion,randomUUID(),consent.privacyVersion]);
+  }else{
+    const matched=await db.query<{id:string}>(`
+      SELECT id::text FROM users WHERE "${field}"=$1 AND status='ACTIVE' FOR SHARE
+    `,[contact]);
+    userId=matched.rows[0]?.id;
+  }
   if(!userId)return null;
 
   const sessionId=randomUUID(),familyId=randomUUID();
