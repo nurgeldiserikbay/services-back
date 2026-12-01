@@ -15,6 +15,7 @@
     "GET /me/professional-profiles",
     "GET /me/professional-profiles/{id}/appealable-rejection",
     "GET /me/professional-profiles/{id}/offers",
+    "GET /me/professional-profiles/{id}/offers/{offerId}/moderation-status",
     "GET /me/professional-profiles/{id}/preview",
     "GET /me/seller-requests",
     "GET /organizations/{id}",
