@@ -160,3 +160,68 @@ test('registered request transaction creates one scoped request and replays safe
   await db.end();
  }
 });
+
+test('registered personal request waits on profile before offer and rejects concurrent pause',{skip:process.env.CI!=='true',timeout:30000},async()=>{
+ const a=new Client({connectionString:process.env.DATABASE_URL});
+ const b=new Client({connectionString:process.env.DATABASE_URL});
+ const customerUser=uuid(),customerPerson=uuid(),sellerUser=uuid(),sellerPerson=uuid();
+ const profession=uuid(),definition=uuid(),profile=uuid(),offer=uuid(),key='registered_pause_'+uuid();
+ let seeded=false;
+ try{
+  await a.connect();await b.connect();
+  assert.equal((await a.query('SELECT current_database() AS name')).rows[0].name,'services_test');
+  await a.query('BEGIN');
+  for(const [user,person] of [[customerUser,customerPerson],[sellerUser,sellerPerson]]){
+   await a.query('INSERT INTO users(id) VALUES($1)',[user]);
+   await a.query('INSERT INTO persons(id,user_id) VALUES($1,$2)',[person,user]);
+  }
+  await a.query('INSERT INTO professions(id,code,name) VALUES($1,$2,$2)',[profession,profession]);
+  await a.query('INSERT INTO service_definitions(id,code,name) VALUES($1,$2,$2)',[definition,definition]);
+  await a.query("INSERT INTO professional_profiles(id,person_id,profession_id,slug,status) VALUES($1,$2,$3,$4,'PUBLISHED')",[profile,sellerPerson,profession,profile]);
+  assert.notEqual((await a.query('SELECT published_version FROM professional_profiles WHERE id=$1',[profile])).rows[0].published_version,null);
+  await a.query("INSERT INTO service_offers(id,definition_id,professional_id,title,status,delivery_mode,contacts) VALUES($1,$2,$3,'Registered race offer','PUBLISHED','online','{}'::jsonb)",[offer,definition,profile]);
+  await a.query('COMMIT');seeded=true;
+  await a.query('BEGIN');
+  await a.query('SELECT id FROM professional_profiles WHERE id=$1 FOR UPDATE',[profile]);
+  await a.query("UPDATE service_offers SET status='PAUSED',revision=revision+1 WHERE id=$1",[offer]);
+  await b.query('BEGIN');
+  await b.query("SET LOCAL lock_timeout='8s'");
+  await b.query("SET LOCAL statement_timeout='12s'");
+  const order:string[]=[];
+  let reached!:()=>void;
+  const barrier=new Promise<void>(resolve=>{reached=resolve;});
+  const wrapped={query:async(sql:string,params?:unknown[])=>{
+   if(sql.includes('FROM professional_profiles')&&sql.includes('FOR SHARE')&&!sql.includes('FOR SHARE OF o')){order.push('profile');reached();}
+   if(sql.includes('FOR SHARE OF o'))order.push('offer');
+   return b.query(sql,params);
+  }} as unknown as Parameters<typeof createRegisteredCustomerRequestInTransaction>[0];
+  const attempt=createRegisteredCustomerRequestInTransaction(wrapped,customerPerson,{serviceOfferId:offer,note:null,consentToContact:true},key,pepper);
+  const observed=attempt.then(value=>({value,error:null}),error=>({value:null,error}));
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{
+   await Promise.race([barrier,observed.then(()=>{throw Error('Request finished before profile lock');}),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Profile lock not reached')),10000);})]);
+   assert.deepEqual(order,['profile']);
+   await a.query('COMMIT');
+   const result=await observed;
+   assert.ok(result.error instanceof RegisteredRequestRejected);
+   assert.equal(result.error.reason,'unavailable_offer');
+   assert.deepEqual(order,['profile','offer']);
+  }finally{if(timer)clearTimeout(timer);}
+  await b.query('ROLLBACK');
+  assert.equal((await a.query('SELECT count(*)::int AS n FROM service_requests WHERE offer_id=$1',[offer])).rows[0].n,0);
+  assert.equal((await a.query('SELECT count(*)::int AS n FROM idempotency_records WHERE actor_scope=$1 AND key=$2',['account:'+customerPerson,key])).rows[0].n,0);
+ }finally{
+  await a.query('ROLLBACK').catch(()=>{});
+  await b.query('ROLLBACK').catch(()=>{});
+  try{
+   if(seeded){
+    await a.query('BEGIN');
+    await a.query('DELETE FROM service_offers WHERE id=$1',[offer]);
+    await a.query("UPDATE professional_profiles SET status='ARCHIVED' WHERE id=$1",[profile]);
+    await a.query('DELETE FROM persons WHERE id=$1',[customerPerson]);
+    await a.query('DELETE FROM users WHERE id=$1',[customerUser]);
+    await a.query('COMMIT');
+   }
+  }finally{await Promise.all([a.end(),b.end()]);}
+ }
+});
