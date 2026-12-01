@@ -34,7 +34,7 @@ export class PublicOfferRepository {
       LEFT JOIN locations loc ON loc.id = o.location_id
       WHERE o.id = $1::uuid
         AND o.status = 'PUBLISHED'
-        AND ((o.professional_id IS NOT NULL AND o.organization_id IS NULL AND p.status = 'PUBLISHED')
+        AND ((o.professional_id IS NOT NULL AND o.organization_id IS NULL AND p.status = 'PUBLISHED' AND p.published_version IS NOT NULL)
           OR (o.organization_id IS NOT NULL AND o.professional_id IS NULL AND org.status = 'ACTIVE'))
         AND (o.location_id IS NULL OR loc.active = true)
       LIMIT 1
