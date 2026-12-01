@@ -59,6 +59,14 @@ export class AccountProfessionalProfilesController{
   if(process.env.SERVICES_ENABLE_PROFESSIONAL_OFFER_WITHDRAWAL!=='enabled')throw new NotFoundException('Offer unavailable');
   return this.sessions.withdrawOffer(requireBearerSession(authorization),id,offerId,match,body,'archive');
  }
+ @Get(':id/offers/:offerId/moderation-status')
+ @Header('Cache-Control','private, no-store')
+ @Header('Pragma','no-cache')
+ @Header('X-Robots-Tag','noindex, nofollow')
+ offerModerationStatus(@Headers('authorization') authorization:unknown,@Param('id') id:unknown,@Param('offerId') offerId:unknown){
+  if(process.env.SERVICES_ENABLE_PROFESSIONAL_OFFER_MODERATION_STATUS!=='enabled')throw new NotFoundException('Offer unavailable');
+  return this.sessions.offerModerationStatus(requireBearerSession(authorization),id,offerId);
+ }
  @Post(':id/offers/:offerId/submit-moderation')
  @Header('Cache-Control','private, no-store')
  @Header('Pragma','no-cache')
