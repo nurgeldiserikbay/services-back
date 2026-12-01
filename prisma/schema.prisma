@@ -1116,3 +1116,13 @@ model ProfessionalOfferModerationDecision {
  @@index([offerId,offerRevision,decidedAt],map:"offer_moderation_revision_idx")
  @@map("professional_offer_moderation_decisions")
 }
+
+/** Immutable moderation intake, tied to the submitted offer revision. */
+model ProfessionalOfferModerationSubmission {
+ caseId String @id @map("case_id") @db.Uuid
+ offerId String @map("offer_id") @db.Uuid
+ offerRevision Int @map("offer_revision")
+ submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz(3)
+ @@unique([offerId,offerRevision],map:"offer_submission_revision_unique")
+ @@map("professional_offer_moderation_submissions")
+}
