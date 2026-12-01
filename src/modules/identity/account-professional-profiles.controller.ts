@@ -1,4 +1,4 @@
-import {Body,Controller,Get,Header,NotFoundException,Headers,Inject,Param,Patch,Post} from '@nestjs/common';
+import {Body,Controller,Get,Header,NotFoundException,Headers,Inject,Param,Patch,Post,Query} from '@nestjs/common';
 import {requireBearerSession} from '../requests/seller-inbox.contract.js';
 import {AccountBearerSessionService} from './account-bearer-session.service.js';
 
@@ -18,6 +18,14 @@ export class AccountProfessionalProfilesController{
  @Header('X-Robots-Tag','noindex, nofollow')
  create(@Headers('authorization') authorization:unknown,@Headers('idempotency-key') key:unknown,@Body() body:unknown){
   return this.sessions.createProfessionalProfile(requireBearerSession(authorization),body,key);
+ }
+ @Get(':id/offers')
+ @Header('Cache-Control','private, no-store')
+ @Header('Pragma','no-cache')
+ @Header('X-Robots-Tag','noindex, nofollow')
+ listOffers(@Headers('authorization') authorization:unknown,@Param('id') id:unknown,@Query('cursor') cursor:unknown){
+  if(process.env.SERVICES_ENABLE_PROFESSIONAL_OFFER_INVENTORY!=='enabled')throw new NotFoundException('Offer unavailable');
+  return this.sessions.ownProfessionalOffers(requireBearerSession(authorization),id,cursor);
  }
  @Post(':id/offers')
  @Header('Cache-Control','private, no-store')
