@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {Client} from 'pg';
+import {ConflictException,NotFoundException} from '@nestjs/common';
+import {issueSessionToken} from '../src/modules/identity/session-proof.js';
+import {withdrawOwnProfessionalOffer} from '../src/modules/identity/withdraw-professional-offer.js';
 import {
  createRegisteredCustomerRequestInTransaction,RegisteredRequestRejected,
 } from '../src/modules/requests/registered-customer-request.transaction.js';
@@ -224,4 +227,43 @@ test('registered personal request waits on profile before offer and rejects conc
    }
   }finally{await Promise.all([a.end(),b.end()]);}
  }
+});
+
+test('personal offer withdrawal preserves active customer requests and exact revision',{timeout:30000},async()=>{
+ const db=new Client({connectionString:process.env.DATABASE_URL});
+ const ownerUser=uuid(),owner=uuid(),customerUser=uuid(),customer=uuid();
+ const profession=uuid(),definition=uuid(),profile=uuid(),offer=uuid();
+ const ownerAuth=issueSessionToken(pepper),customerAuth=issueSessionToken(pepper);
+ await db.connect();
+ try{
+  await db.query('BEGIN');
+  await db.query("SET LOCAL statement_timeout='10s'");
+  for(const [user,person,auth] of [[ownerUser,owner,ownerAuth],[customerUser,customer,customerAuth]] as const){
+   await db.query('INSERT INTO users(id) VALUES($1)',[user]);
+   await db.query('INSERT INTO persons(id,user_id) VALUES($1,$2)',[person,user]);
+   await db.query("INSERT INTO sessions(id,user_id,token_hash,family_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 day')",[uuid(),user,auth.hash,uuid()]);
+  }
+  await db.query('INSERT INTO professions(id,code,name) VALUES($1,$2,$2)',[profession,profession]);
+  await db.query('INSERT INTO service_definitions(id,code,name) VALUES($1,$2,$2)',[definition,definition]);
+  await db.query('INSERT INTO profession_services(profession_id,service_id) VALUES($1,$2)',[profession,definition]);
+  await db.query("INSERT INTO professional_profiles(id,person_id,profession_id,slug,status) VALUES($1,$2,$3,$4,'PUBLISHED')",[profile,owner,profession,profile]);
+  await db.query("INSERT INTO service_offers(id,definition_id,professional_id,title,status,delivery_mode,contacts) VALUES($1,$2,$3,'Withdrawal test offer','PUBLISHED','online','{}'::jsonb)",[offer,definition,profile]);
+  const withdraw=(action:'pause'|'archive',revision=1,token=ownerAuth.token)=>
+   withdrawOwnProfessionalOffer(db,token,pepper,profile,offer,'"'+revision+'"',{},action);
+  const state=async()=> (await db.query('SELECT status::text,revision FROM service_offers WHERE id=$1',[offer])).rows[0];
+  await assert.rejects(withdraw('pause',1,customerAuth.token),NotFoundException);
+  await db.query('SAVEPOINT before_request');
+  const receipt=await createRegisteredCustomerRequestInTransaction(db,customer,{serviceOfferId:offer,note:null,consentToContact:true},'withdrawal_'+uuid(),pepper);
+  await assert.rejects(withdraw('pause'),ConflictException);
+  assert.deepEqual(await state(),{status:'PUBLISHED',revision:1});
+  assert.deepEqual((await db.query('SELECT status::text FROM service_requests WHERE id=$1',[receipt.id])).rows,[{status:'PENDING'}]);
+  await db.query('ROLLBACK TO SAVEPOINT before_request');
+  await db.query('RELEASE SAVEPOINT before_request');
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM service_requests WHERE id=$1',[receipt.id])).rows[0].n,0);
+  assert.deepEqual(await withdraw('pause'),{id:offer,status:'paused',revision:2});
+  await assert.rejects(withdraw('archive',1),ConflictException);
+  assert.deepEqual(await state(),{status:'PAUSED',revision:2});
+  assert.deepEqual(await withdraw('archive',2),{id:offer,status:'archived',revision:3});
+  assert.deepEqual(await state(),{status:'ARCHIVED',revision:3});
+ }finally{try{await db.query('ROLLBACK');}finally{await db.end();}}
 });
