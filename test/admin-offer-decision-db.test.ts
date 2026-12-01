@@ -46,6 +46,16 @@ test('offer moderation requires live scoped MFA and records exact revision witho
   await assert.rejects(decide(body,wrongCase),ConflictException);
   assert.equal((await db.query('SELECT state FROM platform_moderation_cases WHERE id=$1',[caseId])).rows[0].state,'decision');
   assert.equal((await db.query('SELECT count(*)::int AS total FROM professional_offer_moderation_decisions WHERE offer_id=$1',[offer])).rows[0].total,0);
+  await assert.rejects(decide(),ConflictException,'unsubmitted case must not be decided');
+  await db.query("UPDATE platform_moderation_cases SET state='triage' WHERE id=$1",[caseId]);
+  await db.query('INSERT INTO professional_offer_moderation_submissions(case_id,offer_id,offer_revision) VALUES($1,$2,1)',[caseId,offer]);
+  await db.query("UPDATE platform_moderation_cases SET state='decision' WHERE id=$1",[caseId]);
+  await db.query('SAVEPOINT stale_submission');
+  await db.query('UPDATE service_offers SET revision=2 WHERE id=$1',[offer]);
+  await assert.rejects(decide({...body,offer_revision:2}),ConflictException,'current offer revision cannot replace submitted revision');
+  assert.equal((await db.query('SELECT state FROM platform_moderation_cases WHERE id=$1',[caseId])).rows[0].state,'decision');
+  await db.query('ROLLBACK TO SAVEPOINT stale_submission');
+  await db.query('RELEASE SAVEPOINT stale_submission');
   const receipt=await decide();
   assert.deepEqual(receipt,{case_id:caseId,offer_id:offer,offer_revision:1,decision:'APPROVE'});
   assert.deepEqual(await decide(),receipt);
