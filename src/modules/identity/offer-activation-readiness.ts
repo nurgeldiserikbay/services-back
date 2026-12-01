@@ -40,7 +40,16 @@ export async function checkOwnOfferActivationReadiness(db:Pick<PoolClient,'query
  const facts=evidence.rows[0];
  if(evidence.rows.length!==1||facts.taxonomy_valid!==true||facts.moderation_blocked!==false||facts.active_obligations!==false)
   throw new ConflictException('Offer activation prerequisites not met');
- // Explicitly fail closed until immutable offer-specific moderation and
- // request creation lock ordering are implemented and tested.
- return {id:cmd.offerId,revision:cmd.revision,ready:false as const,reason:'offer_approval_and_lock_review_required' as const};
+ const approval=await db.query<{approved:boolean;rejected:boolean}>(`
+ SELECT EXISTS(SELECT 1 FROM professional_offer_moderation_decisions d
+ JOIN platform_moderation_cases c ON c.id=d.case_id
+ WHERE d.offer_id=$1::uuid AND d.offer_revision=$2 AND d.decision='APPROVE'
+ AND c.subject_kind='offer' AND c.resource_scope=$3 AND c.state='closed') AS approved,
+ EXISTS(SELECT 1 FROM professional_offer_moderation_decisions d
+ WHERE d.offer_id=$1::uuid AND d.offer_revision=$2 AND d.decision='REJECT') AS rejected
+ `,[cmd.offerId,cmd.revision,'offer:'+cmd.offerId]);
+ if(approval.rows.length!==1||approval.rows[0]?.approved!==true||approval.rows[0]?.rejected!==false)
+  throw new ConflictException('Offer requires explicit current moderation approval');
+ // No activation yet: cross-command lock ordering remains a release gate.
+ return {id:cmd.offerId,revision:cmd.revision,ready:false as const,reason:'lock_review_required' as const};
 }
