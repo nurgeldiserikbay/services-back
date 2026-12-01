@@ -10,11 +10,11 @@ type CaseRow={
  id:string;resource_scope:string;subject_kind:string;state:string;created_at:Date;
 };
 export type ModerationCaseSummary=Readonly<{
- id:string;subjectKind:'professional'|'organization'|'review'|'affiliation';
+ id:string;subjectKind:'professional'|'organization'|'review'|'affiliation'|'offer';
  state:'triage'|'in_review'|'decision'|'appeal'|'closed';
  createdAt:string;
 }>;
-const KINDS=new Set(['professional','organization','review','affiliation']);
+const KINDS=new Set(['professional','organization','review','affiliation','offer']);
 const STATES=new Set(['triage','in_review','decision','appeal','closed']);
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
