@@ -76,6 +76,13 @@ export async function decideOfferModerationCase(
   throw new ConflictException('Moderation case already decided');
  }
  if(row.state!=='decision')throw new ConflictException('Moderation case is not ready for decision');
+ // New decisions must refer to immutable owner intake, not a manually supplied
+ // current revision of an older case. Preserve exact historical receipt replay.
+ const submission=await db.query<{offer_id:string;offer_revision:number}>(
+  'SELECT offer_id::text,offer_revision FROM professional_offer_moderation_submissions WHERE case_id=$1::uuid FOR SHARE',[cmd.caseId]);
+ if(submission.rows.length!==1||submission.rows[0]?.offer_id!==cmd.offerId||submission.rows[0]?.offer_revision!==cmd.offerRevision)
+  throw new ConflictException('Moderation submission revision conflict');
+
  const result=await db.query("UPDATE platform_moderation_cases SET state='closed' WHERE id=$1::uuid AND state='decision'",[cmd.caseId]);
  if(result.rowCount!==1)throw new ConflictException('Moderation case state conflict');
  await db.query('INSERT INTO professional_offer_moderation_decisions(id,case_id,offer_id,offer_revision,actor_staff_id,decision) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5::uuid,$6)',[randomUUID(),cmd.caseId,cmd.offerId,cmd.offerRevision,staffId,cmd.decision]);
