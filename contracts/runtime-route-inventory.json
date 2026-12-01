@@ -50,6 +50,7 @@
     "POST /me/professional-profiles/{id}/offers/{offerId}/pause",
     "POST /me/professional-profiles/{id}/offers/{offerId}/publish",
     "POST /me/professional-profiles/{id}/offers/{offerId}/resume",
+    "POST /me/professional-profiles/{id}/offers/{offerId}/submit-moderation",
     "POST /me/professional-profiles/{id}/publish",
     "POST /requests/{id}/accept",
     "POST /requests/{id}/cancel",
