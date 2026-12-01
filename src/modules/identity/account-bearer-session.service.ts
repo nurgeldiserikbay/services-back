@@ -20,6 +20,8 @@ import {findOwnAppealableProfileRejection,type AppealableProfileDecision} from '
 import {readProfilePreview,type ProfilePreview} from './professional-profile-preview.js';
 import {updateOwnProfessionalProfile} from './update-professional-profile.js';
 import {listOwnProfessionalOffers,type OwnOfferPage} from './account-professional-offers.js';
+import {updateOwnProfessionalOfferDraft} from './update-professional-offer.js';
+import type {OwnOffer} from './account-professional-offers.js';
 import {createProfessionalOfferDraft,type DraftOfferReceipt} from './create-professional-offer.js';
 import {createOwnProfessionalProfile} from './create-professional-profile.js';
 import {listOwnProfessionalProfiles,type OwnProfessionalProfile} from './account-professional-profiles.js';
@@ -126,6 +128,11 @@ export class AccountBearerSessionService{
   async ownProfessionalOffers(token:string,profileId:unknown,cursor:unknown):Promise<OwnOfferPage>{
     const pepper=this.getPepper();
     return this.db.transaction(client=>listOwnProfessionalOffers(client,token,pepper,profileId,cursor));
+  }
+
+  async updateDraftOffer(token:string,profileId:unknown,offerId:unknown,match:unknown,body:unknown):Promise<OwnOffer>{
+    const pepper=this.getPepper();
+    return this.db.transaction(client=>updateOwnProfessionalOfferDraft(client,token,pepper,profileId,offerId,match,body));
   }
 
   async createDraftOffer(token:string,profileId:unknown,body:unknown,key:unknown):Promise<DraftOfferReceipt>{
