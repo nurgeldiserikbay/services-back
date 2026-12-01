@@ -19,6 +19,7 @@ import {requestOwnProfileAppeal,type AppealReceipt} from './request-professional
 import {findOwnAppealableProfileRejection,type AppealableProfileDecision} from './appealable-professional-profile-rejection.js';
 import {readProfilePreview,type ProfilePreview} from './professional-profile-preview.js';
 import {updateOwnProfessionalProfile} from './update-professional-profile.js';
+import {createProfessionalOfferDraft,type DraftOfferReceipt} from './create-professional-offer.js';
 import {createOwnProfessionalProfile} from './create-professional-profile.js';
 import {listOwnProfessionalProfiles,type OwnProfessionalProfile} from './account-professional-profiles.js';
 
@@ -119,6 +120,11 @@ export class AccountBearerSessionService{
   async updateProfessionalProfile(token:string,id:unknown,match:unknown,body:unknown):Promise<OwnProfessionalProfile>{
     const pepper=this.getPepper();
     return this.db.transaction(client=>updateOwnProfessionalProfile(client,token,pepper,id,match,body));
+  }
+
+  async createDraftOffer(token:string,profileId:unknown,body:unknown,key:unknown):Promise<DraftOfferReceipt>{
+    const pepper=this.getPepper();
+    return this.db.transaction(client=>createProfessionalOfferDraft(client,token,pepper,profileId,body,key));
   }
 
   async createProfessionalProfile(token:string,body:unknown,key:unknown):Promise<OwnProfessionalProfile>{
