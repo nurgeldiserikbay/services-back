@@ -89,6 +89,20 @@ export async function createRegisteredCustomerRequestInTransaction(
  if(!budget.allowed)
   throw new RegisteredRequestRejected('rate_limited');
 
+ // Personal offer lifecycle commands lock profile before offer. Discover
+ // the owner without locking the offer, then lock the profile and recheck
+ // the owner on the locked offer below.
+ const owner=await client.query<Seller>(
+  'SELECT professional_id::text,organization_id::text FROM service_offers WHERE id=$1::uuid',[offerId]);
+ const candidate=owner.rows[0];
+ if(owner.rows.length!==1||!candidate)throw new RegisteredRequestRejected('unavailable_offer');
+ if(candidate.professional_id){
+  const profile=await client.query<{id:string}>(`
+   SELECT id::text FROM professional_profiles
+   WHERE id=$1::uuid AND status='PUBLISHED' AND published_version IS NOT NULL FOR SHARE
+  `,[candidate.professional_id]);
+  if(profile.rows.length!==1)throw new RegisteredRequestRejected('unavailable_offer');
+ }
  const offer=await client.query<Seller>(`
   SELECT o.professional_id::text,o.organization_id::text
   FROM service_offers o
@@ -96,7 +110,7 @@ export async function createRegisteredCustomerRequestInTransaction(
    AND (
     (o.professional_id IS NOT NULL AND o.organization_id IS NULL
      AND EXISTS(SELECT 1 FROM professional_profiles p
-                WHERE p.id=o.professional_id AND p.status='PUBLISHED'))
+                WHERE p.id=o.professional_id AND p.status='PUBLISHED' AND p.published_version IS NOT NULL))
     OR
     (o.organization_id IS NOT NULL AND o.professional_id IS NULL
      AND EXISTS(SELECT 1 FROM organizations org
@@ -107,15 +121,8 @@ export async function createRegisteredCustomerRequestInTransaction(
   FOR SHARE OF o
  `,[offerId]);
  const seller=offer.rows[0];
- if(!seller)throw new RegisteredRequestRejected('unavailable_offer');
- if(seller.professional_id){
-  const profile=await client.query<{id:string}>(`
-   SELECT id::text FROM professional_profiles
-   WHERE id=$1::uuid AND status='PUBLISHED' FOR SHARE
-  `,[seller.professional_id]);
-  if(profile.rows.length!==1)
-   throw new RegisteredRequestRejected('unavailable_offer');
- }
+ if(offer.rows.length!==1||!seller||seller.professional_id!==candidate.professional_id||seller.organization_id!==candidate.organization_id)
+  throw new RegisteredRequestRejected('unavailable_offer');
 
  // The offer row lock does not protect its independent organization state.
  // Lock the ACTIVE seller row in this same transaction before inserting a
