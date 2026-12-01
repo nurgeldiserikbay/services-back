@@ -11,21 +11,17 @@ export function parseOfferActivation(profileId:unknown,offerId:unknown,match:unk
  (action!=='publish'&&action!=='resume'))throw new BadRequestException('Invalid offer activation');
  return {profileId:profileId.toLowerCase(),offerId:offerId.toLowerCase(),revision:Number(match.slice(1,-1)),action:action as Action};
 }
-/** Readiness check only; no writes and no HTTP activation.
- * Existing moderation decisions bind profile versions, NOT offer revisions.
- * They must never be treated as an approval of an offer's content.
- * Caller owns transaction. The first offer may belong to a DRAFT profile:
- * requiring PUBLISHED here would deadlock first profile publication. */
-export async function checkOwnOfferActivationReadiness(db:Pick<PoolClient,'query'>,token:unknown,pepper:Buffer,profileId:unknown,offerId:unknown,match:unknown,body:unknown,action:unknown){
+// Shared validation acquires exclusive profile and offer locks in that order.
+async function lockAndValidateOfferActivation(db:Pick<PoolClient,'query'>,token:unknown,pepper:Buffer,profileId:unknown,offerId:unknown,match:unknown,body:unknown,action:unknown){
  const cmd=parseOfferActivation(profileId,offerId,match,body,action);
  const actor=await readAccountMe(db,token,pepper);
  if(!actor)throw new UnauthorizedException('Authentication required');
  const profile=await db.query<{status:string;profession_id:string}>(
-  'SELECT status::text,profession_id::text FROM professional_profiles WHERE id=$1::uuid AND person_id=$2::uuid FOR SHARE',[cmd.profileId,actor.person_id]);
+  'SELECT status::text,profession_id::text FROM professional_profiles WHERE id=$1::uuid AND person_id=$2::uuid FOR UPDATE',[cmd.profileId,actor.person_id]);
  if(profile.rows.length!==1)throw new NotFoundException('Offer unavailable');
  if(!['DRAFT','PUBLISHED'].includes(profile.rows[0].status))throw new ConflictException('Profile unavailable');
  const offer=await db.query<{status:string;revision:number;title:string;delivery_mode:string;definition_id:string;location_id:string|null;city_id:string|null;contacts_empty:boolean}>(
-  "SELECT status::text,revision,title,delivery_mode,definition_id::text,location_id::text,city_id::text,contacts='{}'::jsonb AS contacts_empty FROM service_offers WHERE id=$1::uuid AND professional_id=$2::uuid AND organization_id IS NULL FOR SHARE",[cmd.offerId,cmd.profileId]);
+  "SELECT status::text,revision,title,delivery_mode,definition_id::text,location_id::text,city_id::text,contacts='{}'::jsonb AS contacts_empty FROM service_offers WHERE id=$1::uuid AND professional_id=$2::uuid AND organization_id IS NULL FOR UPDATE",[cmd.offerId,cmd.profileId]);
  if(offer.rows.length!==1)throw new NotFoundException('Offer unavailable');
  const row=offer.rows[0];
  if(row.status!==(cmd.action==='publish'?'DRAFT':'PAUSED')||row.revision!==cmd.revision)throw new ConflictException('Offer state or revision conflict');
@@ -50,6 +46,26 @@ export async function checkOwnOfferActivationReadiness(db:Pick<PoolClient,'query
  `,[cmd.offerId,cmd.revision,'offer:'+cmd.offerId]);
  if(approval.rows.length!==1||approval.rows[0]?.approved!==true||approval.rows[0]?.rejected!==false)
   throw new ConflictException('Offer requires explicit current moderation approval');
- // No activation yet: cross-command lock ordering remains a release gate.
+ return cmd;
+}
+
+/** Preflight only; caller owns transaction. */
+export async function checkOwnOfferActivationReadiness(db:Pick<PoolClient,'query'>,token:unknown,pepper:Buffer,profileId:unknown,offerId:unknown,match:unknown,body:unknown,action:unknown){
+ const cmd=await lockAndValidateOfferActivation(db,token,pepper,profileId,offerId,match,body,action);
  return {id:cmd.offerId,revision:cmd.revision,ready:false as const,reason:'lock_review_required' as const};
+}
+
+/** Internal activation primitive; caller must own a transaction and roll back on failure.
+ * Lock profile before offer. First offer may be activated under DRAFT profile,
+ * but public discovery and request creation require a published profile snapshot.
+ * Do not expose until concurrency, moderation intake and publication gates pass. */
+export async function activateOwnProfessionalOffer(db:Pick<PoolClient,'query'>,token:unknown,pepper:Buffer,profileId:unknown,offerId:unknown,match:unknown,body:unknown,action:unknown):Promise<OfferActivationReceipt>{
+ const cmd=await lockAndValidateOfferActivation(db,token,pepper,profileId,offerId,match,body,action);
+ const expected=cmd.action==='publish'?'DRAFT':'PAUSED';
+ const updated=await db.query<OfferActivationReceipt>(
+  "UPDATE service_offers SET status='PUBLISHED',revision=revision+1 WHERE id=$1::uuid AND professional_id=$2::uuid AND organization_id IS NULL AND revision=$3 AND status::text=$4 RETURNING id::text,lower(status::text) AS status,revision",
+  [cmd.offerId,cmd.profileId,cmd.revision,expected]);
+ if(updated.rows.length!==1||updated.rows[0]?.id!==cmd.offerId||updated.rows[0]?.status!=='published'||updated.rows[0]?.revision!==cmd.revision+1)
+  throw new ConflictException('Offer state or revision conflict');
+ return updated.rows[0];
 }
