@@ -19,6 +19,14 @@ export class AccountProfessionalProfilesController{
  create(@Headers('authorization') authorization:unknown,@Headers('idempotency-key') key:unknown,@Body() body:unknown){
   return this.sessions.createProfessionalProfile(requireBearerSession(authorization),body,key);
  }
+ @Post(':id/offers')
+ @Header('Cache-Control','private, no-store')
+ @Header('Pragma','no-cache')
+ @Header('X-Robots-Tag','noindex, nofollow')
+ createOffer(@Headers('authorization') authorization:unknown,@Param('id') id:unknown,@Headers('idempotency-key') key:unknown,@Body() body:unknown){
+  if(process.env.SERVICES_ENABLE_PROFESSIONAL_OFFER_CREATION!=='enabled')throw new NotFoundException('Offer unavailable');
+  return this.sessions.createDraftOffer(requireBearerSession(authorization),id,body,key);
+ }
  @Get(':id/preview')
  @Header('Cache-Control','private, no-store')
  @Header('Pragma','no-cache')
