@@ -1103,3 +1103,16 @@ model NotificationReceiverMonitorDeliveryState {
  @@id([receiverScope,code])
  @@map("notification_receiver_monitor_delivery_state")
 }
+
+/** Immutable offer-specific moderation evidence; profile approval cannot substitute. */
+model ProfessionalOfferModerationDecision {
+ id String @id @db.Uuid
+ caseId String @unique @map("case_id") @db.Uuid
+ offerId String @map("offer_id") @db.Uuid
+ offerRevision Int @map("offer_revision")
+ actorStaffId String @map("actor_staff_id") @db.Uuid
+ decision String @db.VarChar(16)
+ decidedAt DateTime @default(now()) @map("decided_at") @db.Timestamptz(3)
+ @@index([offerId,offerRevision,decidedAt],map:"offer_moderation_revision_idx")
+ @@map("professional_offer_moderation_decisions")
+}
