@@ -116,6 +116,20 @@ export async function createGuestRequestInTransaction(
   // Seller ownership is derived exclusively from the canonical offer, never
   // from request input or claimed client context. Lock offer against a
   // concurrent unpublish/update for the duration of this transaction.
+  // Match personal offer lifecycle lock order: profile before offer.
+  // Discover ownership first, then revalidate it under the final offer lock.
+  const owner=await client.query<SellerRow>(
+    'SELECT professional_id::text,organization_id::text FROM service_offers WHERE id=$1::uuid',[input.serviceOfferId]);
+  const candidate=owner.rows[0];
+  if(owner.rows.length!==1||!candidate)throw new GuestRequestRejected('unavailable_offer');
+  if(candidate.professional_id){
+    const profile=await client.query<IdRow>(`
+      SELECT id::text FROM professional_profiles
+      WHERE id=$1::uuid AND status='PUBLISHED' AND published_version IS NOT NULL
+      FOR SHARE
+    `,[candidate.professional_id]);
+    if(profile.rows.length!==1||!profile.rows[0])throw new GuestRequestRejected('unavailable_offer');
+  }
   const offerResult=await client.query<SellerRow>(`
     SELECT o.professional_id::text,o.organization_id::text
     FROM service_offers o
@@ -123,7 +137,7 @@ export async function createGuestRequestInTransaction(
       AND (
         (o.professional_id IS NOT NULL AND o.organization_id IS NULL
           AND EXISTS(SELECT 1 FROM professional_profiles p
-                     WHERE p.id=o.professional_id AND p.status='PUBLISHED'))
+                     WHERE p.id=o.professional_id AND p.status='PUBLISHED' AND p.published_version IS NOT NULL))
         OR
         (o.organization_id IS NOT NULL AND o.professional_id IS NULL
           AND EXISTS(SELECT 1 FROM organizations org
@@ -134,21 +148,12 @@ export async function createGuestRequestInTransaction(
     FOR SHARE OF o
   `,[input.serviceOfferId]);
   const seller=offerResult.rows[0];
-  if(!seller)throw new GuestRequestRejected('unavailable_offer');
-
-  // Publication takes FOR UPDATE on the professional profile before checking
-  // existing requests. Acquire a compatible shared lock before creating a new
-  // personal request, so publication cannot miss this PENDING request in a
-  // concurrent transaction. Revalidate after waiting: the earlier offer
-  // EXISTS subquery did not itself lock the professional's lifecycle state.
-  if(seller.professional_id){
-    const profile=await client.query<{id:string}>(`
-      SELECT id::text FROM professional_profiles
-      WHERE id=$1::uuid AND status='PUBLISHED'
-      FOR SHARE
-    `,[seller.professional_id]);
-    if(profile.rows.length!==1 || !profile.rows[0])
-      throw new GuestRequestRejected('unavailable_offer');
+  if(offerResult.rows.length!==1||!seller||seller.professional_id!==candidate.professional_id||seller.organization_id!==candidate.organization_id)
+    throw new GuestRequestRejected('unavailable_offer');
+  if(seller.organization_id){
+    const organization=await client.query<IdRow>(
+      "SELECT id::text FROM organizations WHERE id=$1::uuid AND status='ACTIVE' FOR SHARE",[seller.organization_id]);
+    if(organization.rows.length!==1||!organization.rows[0])throw new GuestRequestRejected('unavailable_offer');
   }
 
   const id=randomUUID(),eventId=randomUUID();
