@@ -59,6 +59,22 @@ export class AccountProfessionalProfilesController{
   if(process.env.SERVICES_ENABLE_PROFESSIONAL_OFFER_WITHDRAWAL!=='enabled')throw new NotFoundException('Offer unavailable');
   return this.sessions.withdrawOffer(requireBearerSession(authorization),id,offerId,match,body,'archive');
  }
+ @Post(':id/offers/:offerId/publish')
+ @Header('Cache-Control','private, no-store')
+ @Header('Pragma','no-cache')
+ @Header('X-Robots-Tag','noindex, nofollow')
+ publishOffer(@Headers('authorization') authorization:unknown,@Param('id') id:unknown,@Param('offerId') offerId:unknown,@Headers('if-match') match:unknown,@Body() body:unknown){
+  if(process.env.SERVICES_ENABLE_PROFESSIONAL_OFFER_ACTIVATION!=='enabled')throw new NotFoundException('Offer unavailable');
+  return this.sessions.activateOffer(requireBearerSession(authorization),id,offerId,match,body,'publish');
+ }
+ @Post(':id/offers/:offerId/resume')
+ @Header('Cache-Control','private, no-store')
+ @Header('Pragma','no-cache')
+ @Header('X-Robots-Tag','noindex, nofollow')
+ resumeOffer(@Headers('authorization') authorization:unknown,@Param('id') id:unknown,@Param('offerId') offerId:unknown,@Headers('if-match') match:unknown,@Body() body:unknown){
+  if(process.env.SERVICES_ENABLE_PROFESSIONAL_OFFER_ACTIVATION!=='enabled')throw new NotFoundException('Offer unavailable');
+  return this.sessions.activateOffer(requireBearerSession(authorization),id,offerId,match,body,'resume');
+ }
  @Get(':id/preview')
  @Header('Cache-Control','private, no-store')
  @Header('Pragma','no-cache')
