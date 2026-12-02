@@ -23,7 +23,7 @@ const identity=():Step[]=>[
 ];
 const owned:Step={sql:/FROM professional_profiles.*FOR UPDATE/,rows:[{id:profile}],args:[profile,person]};
 const locked=(status:string,revision=1):Step=>({sql:/FROM service_offers.*organization_id IS NULL.*FOR UPDATE/,rows:[{status,revision}],args:[offer,profile]});
-const activity=(blocked:boolean):Step=>({sql:/service_requests[\s\S]*'PENDING','ACCEPTED'[\s\S]*service_assignments[\s\S]*'PROPOSED','ACCEPTED'/,rows:[{blocked}],args:[offer]});
+const activity=(blocked:boolean,action='pause'):Step=>({sql:/platform_moderation_cases[\s\S]*service_requests[\s\S]*'PENDING','ACCEPTED'[\s\S]*service_assignments[\s\S]*'PROPOSED','ACCEPTED'/,rows:[{blocked}],args:[offer,action]});
 const run=(db:Pick<PoolClient,'query'>,action:unknown='pause',proof=token)=>withdrawOwnProfessionalOffer(db,proof,pepper,profile,offer,'"1"',{},action);
 test('withdrawal command only accepts empty body, exact revision and allowed action',()=>{
  assert.deepEqual(parseOfferWithdrawal(profile,offer,'"1"',{},'pause'),{profileId:profile,offerId:offer,revision:1,action:'pause'});
@@ -50,11 +50,18 @@ test('active obligations or missing obligation evidence block withdrawal',async(
 test('permitted transitions increment revision with guarded owner and status predicates',async()=>{
  for(const [action,from,to] of [['pause','PUBLISHED','PAUSED'],['archive','DRAFT','ARCHIVED'],['archive','PAUSED','ARCHIVED']] as const){
   const row={id:offer,status:to.toLowerCase(),revision:2};
-  const f=fixture([...identity(),owned,locked(from),activity(false),{sql:/UPDATE service_offers.*revision=revision\+1.*organization_id IS NULL.*revision=\$3.*status::text=\$4/,rows:[row],args:[offer,profile,1,from,to]}]);
+  const f=fixture([...identity(),owned,locked(from),activity(false,action),{sql:/UPDATE service_offers.*revision=revision\+1.*organization_id IS NULL.*revision=\$3.*status::text=\$4/,rows:[row],args:[offer,profile,1,from,to]}]);
   assert.deepEqual(await run(f.db,action),row);f.done();
  }
 });
 test('guarded update with no result is conflict',async()=>{
  const f=fixture([...identity(),owned,locked('PUBLISHED'),activity(false),{sql:/UPDATE service_offers/,rows:[]}]);
  await assert.rejects(run(f.db),ConflictException);f.done();
+});
+
+test('active moderation blocks archive of draft and paused offers',async()=>{
+ for(const status of ['DRAFT','PAUSED']){
+  const f=fixture([...identity(),owned,locked(status),activity(true,'archive')]);
+  await assert.rejects(run(f.db,'archive'),ConflictException);f.done();
+ }
 });
