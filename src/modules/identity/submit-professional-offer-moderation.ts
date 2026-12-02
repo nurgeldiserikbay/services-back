@@ -4,7 +4,7 @@ import type {PoolClient} from 'pg';
 import {readAccountMe} from './account-me.js';
 import {parseOfferActivation} from './offer-activation-readiness.js';
 
-export type OfferSubmissionReceipt={case_id:string;offer_id:string;offer_revision:number;state:'triage'|'decision'};
+export type OfferSubmissionReceipt={case_id:string;offer_id:string;offer_revision:number;state:'triage'|'in_review'|'decision'};
 
 /** Internal only until admin decisions enforce the submitted revision.
  * Serialize owner operations in profile -> offer -> case order. */
@@ -33,12 +33,14 @@ export async function submitOwnOfferModeration(db:Pick<PoolClient,'query'>,token
  `,[scope]);
  if(prior.rows.length){
   const existing=prior.rows[0];
-  if(prior.rows.length===1&&existing.offer_revision===cmd.revision&&(existing.state==='triage'||existing.state==='decision'))
+  if(prior.rows.length===1&&existing.offer_revision===cmd.revision&&(existing.state==='triage'||existing.state==='in_review'||existing.state==='decision'))
    return {case_id:existing.id,offer_id:cmd.offerId,offer_revision:cmd.revision,state:existing.state};
   throw new ConflictException('Existing moderation case must be resolved');
  }
  const decided=await db.query('SELECT 1 FROM professional_offer_moderation_decisions WHERE offer_id=$1::uuid AND offer_revision=$2 LIMIT 1',[cmd.offerId,cmd.revision]);
  if(decided.rows.length)throw new ConflictException('Offer revision already decided');
+ const submitted=await db.query('SELECT 1 FROM professional_offer_moderation_submissions WHERE offer_id=$1::uuid AND offer_revision=$2 LIMIT 1',[cmd.offerId,cmd.revision]);
+ if(submitted.rows.length)throw new ConflictException('Offer revision already submitted; edit before resubmission');
  const id=randomUUID();
  await db.query("INSERT INTO platform_moderation_cases(id,resource_scope,subject_kind,state) VALUES($1::uuid,$2,'offer','triage')",[id,scope]);
  await db.query('INSERT INTO professional_offer_moderation_submissions(case_id,offer_id,offer_revision) VALUES($1::uuid,$2::uuid,$3)',[id,cmd.offerId,cmd.revision]);
