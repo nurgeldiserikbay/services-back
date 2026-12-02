@@ -1,4 +1,4 @@
-import {listOwnOrganizationOffers} from './account-organization-offers.js';
+import {listOwnOrganizationOffers,listOwnOrganizations} from './account-organization-offers.js';
 import {readOwnOrganizationOfferModerationStatus} from './organization-offer-moderation-status.js';
 import {submitOwnOrganizationOfferModeration} from './submit-organization-offer-moderation.js';
 import {activateOwnOrganizationOffer} from './activate-organization-offer.js';
@@ -134,6 +134,11 @@ export class AccountBearerSessionService{
   async updateProfessionalProfile(token:string,id:unknown,match:unknown,body:unknown):Promise<OwnProfessionalProfile>{
     const pepper=this.getPepper();
     return this.db.transaction(client=>updateOwnProfessionalProfile(client,token,pepper,id,match,body));
+  }
+
+  async ownOrganizations(token:string,cursor:unknown){
+    const pepper=this.getPepper();
+    return this.db.transaction(client=>listOwnOrganizations(client,token,pepper,cursor));
   }
 
   async ownOrganizationOffers(token:string,organizationId:unknown,cursor:unknown){
