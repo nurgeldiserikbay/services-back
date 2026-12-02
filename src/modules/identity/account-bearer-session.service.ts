@@ -1,3 +1,10 @@
+import {listOwnOrganizationOffers} from './account-organization-offers.js';
+import {readOwnOrganizationOfferModerationStatus} from './organization-offer-moderation-status.js';
+import {submitOwnOrganizationOfferModeration} from './submit-organization-offer-moderation.js';
+import {activateOwnOrganizationOffer} from './activate-organization-offer.js';
+import {withdrawOwnOrganizationOffer} from './withdraw-organization-offer.js';
+import {updateOwnOrganizationOfferDraft} from './update-organization-offer.js';
+import {createOrganizationOfferDraft} from './create-organization-offer.js';
 import {Inject,Injectable,UnauthorizedException} from '@nestjs/common';
 import {DatabasePool} from '../../platform/database/database.pool.js';
 import {requireSecret} from '../guest-requests/guest-request.security.js';
@@ -127,6 +134,41 @@ export class AccountBearerSessionService{
   async updateProfessionalProfile(token:string,id:unknown,match:unknown,body:unknown):Promise<OwnProfessionalProfile>{
     const pepper=this.getPepper();
     return this.db.transaction(client=>updateOwnProfessionalProfile(client,token,pepper,id,match,body));
+  }
+
+  async ownOrganizationOffers(token:string,organizationId:unknown,cursor:unknown){
+    const pepper=this.getPepper();
+    return this.db.transaction(client=>listOwnOrganizationOffers(client,token,pepper,organizationId,cursor));
+  }
+
+  async organizationOfferModerationStatus(token:string,organizationId:unknown,offerId:unknown){
+    const pepper=this.getPepper();
+    return this.db.transaction(client=>readOwnOrganizationOfferModerationStatus(client,token,pepper,organizationId,offerId));
+  }
+
+  async submitOrganizationOfferModeration(token:string,organizationId:unknown,offerId:unknown,match:unknown,body:unknown){
+    const pepper=this.getPepper();
+    return this.db.transaction(client=>submitOwnOrganizationOfferModeration(client,token,pepper,organizationId,offerId,match,body));
+  }
+
+  async activateOrganizationOffer(token:string,organizationId:unknown,offerId:unknown,match:unknown,body:unknown,action:'publish'|'resume'){
+    const pepper=this.getPepper();
+    return this.db.transaction(client=>activateOwnOrganizationOffer(client,token,pepper,organizationId,offerId,match,body,action));
+  }
+
+  async withdrawOrganizationOffer(token:string,organizationId:unknown,offerId:unknown,match:unknown,body:unknown,action:'pause'|'archive'){
+    const pepper=this.getPepper();
+    return this.db.transaction(client=>withdrawOwnOrganizationOffer(client,token,pepper,organizationId,offerId,match,body,action));
+  }
+
+  async updateOrganizationDraftOffer(token:string,organizationId:unknown,offerId:unknown,match:unknown,body:unknown){
+    const pepper=this.getPepper();
+    return this.db.transaction(client=>updateOwnOrganizationOfferDraft(client,token,pepper,organizationId,offerId,match,body));
+  }
+
+  async createOrganizationDraftOffer(token:string,organizationId:unknown,body:unknown,key:unknown){
+    const pepper=this.getPepper();
+    return this.db.transaction(client=>createOrganizationOfferDraft(client,token,pepper,organizationId,body,key));
   }
 
   async ownProfessionalOffers(token:string,profileId:unknown,cursor:unknown):Promise<OwnOfferPage>{
