@@ -59,7 +59,7 @@ test('draft update binds owner profile, revision and explicit price removal',asy
  assert.deepEqual(await edit(f.db),row);f.done();
 });
 test('failed guarded update produces conflict',async()=>{
- const f=fixture([...identity(),owned(),locked(),{sql:/UPDATE service_offers/,rows:[]}]);
+ const f=fixture([...identity(),owned(),locked(),activity(),{sql:/UPDATE service_offers/,rows:[]}]);
  await assert.rejects(edit(f.db),ConflictException);f.done();
 });
 
