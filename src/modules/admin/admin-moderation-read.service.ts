@@ -6,6 +6,8 @@ import {canPerformAdminOperation} from './admin-authorization.policy.js';
 import {extractAdminBearerToken} from './admin-bearer-proof.js';
 import {hashAdminSessionToken} from './admin-session-token.js';
 
+type OfferReviewRow={offer_id:string;offer_revision:number;current_revision:number;title:string;price_label:string|null;delivery_mode:string;status:string};
+export type OfferReviewDetail=Readonly<OfferReviewRow&{case_id:string;state:'triage'|'in_review'|'decision'}>;
 type CaseRow={
  id:string;resource_scope:string;subject_kind:string;state:string;created_at:Date;
 };
@@ -46,6 +48,50 @@ export function validateModerationCaseRows(
 @Injectable()
 export class PlatformModerationReadService{
  constructor(@Inject(DatabasePool) private readonly db:DatabasePool){}
+ async offerDetail(authorization:unknown,caseId:unknown):Promise<OfferReviewDetail>{
+  if(process.env.SERVICES_ENABLE_PLATFORM_OFFER_MODERATION_DETAIL_HTTP!=='enabled'||typeof caseId!=='string'||!UUID.test(caseId))throw new UnauthorizedException('Authentication required');
+  const token=extractAdminBearerToken(authorization);
+  if(!token)throw new UnauthorizedException('Authentication required');
+  try{
+   const pepper=requireSecret(process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY);
+   return await this.db.transaction(async client=>{
+    const now=Date.now();
+    const principal=await resolvePlatformAdminSession(client,token,pepper,now);
+    if(!principal)throw new UnauthorizedException('Authentication required');
+    const scopes=principal.resourceScopes.filter(scope=>scope.startsWith('offer:')&&canPerformAdminOperation(principal,'moderation.read',scope,now));
+    if(!scopes.length)throw new UnauthorizedException('Authentication required');
+    const result=await client.query<OfferReviewDetail>(`
+     SELECT c.id::text AS case_id,c.state,s.offer_id::text,s.offer_revision,o.revision AS current_revision,o.title,o.price_label,o.delivery_mode,o.status::text
+     FROM platform_moderation_cases c
+     JOIN professional_offer_moderation_submissions s ON s.case_id=c.id
+     JOIN service_offers o ON o.id=s.offer_id
+     WHERE c.id=$1::uuid AND c.subject_kind='offer' AND c.resource_scope='offer:'||o.id::text
+     AND c.resource_scope=ANY($2::varchar[]) AND c.state IN ('triage','in_review','decision')
+     AND o.professional_id IS NOT NULL AND o.organization_id IS NULL
+     AND o.revision=s.offer_revision AND o.status IN ('DRAFT','PAUSED')
+     AND EXISTS(
+      SELECT 1 FROM platform_admin_grants g JOIN platform_admin_staff staff ON staff.id=g.staff_id
+      JOIN platform_admin_sessions sess ON sess.staff_id=staff.id
+      JOIN users u ON u.id=staff.user_id JOIN platform_admin_totp_factors f ON f.staff_id=staff.id
+      WHERE g.scope=c.resource_scope AND staff.user_id=$3::uuid AND sess.token_hash=$4
+      AND staff.disabled_at IS NULL AND staff.role IN ('owner','admin','operator','auditor') AND u.status='ACTIVE'
+      AND f.activated_at IS NOT NULL AND f.disabled_at IS NULL AND f.activated_at<=sess.mfa_verified_at
+      AND sess.revoked_at IS NULL AND sess.expires_at>clock_timestamp()
+      AND sess.mfa_verified_at BETWEEN clock_timestamp()-interval '15 minutes' AND clock_timestamp()
+     )
+    `,[caseId,scopes,principal.userId,hashAdminSessionToken(token,pepper)]);
+    const row=result.rows[0],completed=Date.now();
+    if(result.rows.length!==1||!row||!UUID.test(row.offer_id)||row.case_id!==caseId.toLowerCase()||
+     !Number.isSafeInteger(row.offer_revision)||row.offer_revision<1||row.current_revision!==row.offer_revision||
+     typeof row.title!=='string'||row.title.length>200||
+     !(row.price_label===null||typeof row.price_label==='string'&&row.price_label.length<=160)||
+     row.delivery_mode!=='online'||!['DRAFT','PAUSED'].includes(row.status)||!['triage','in_review','decision'].includes(row.state)||
+     completed<now||principal.sessionExpiresAt<=completed||completed-principal.mfaVerifiedAt>900000)
+     throw new UnauthorizedException('Authentication required');
+    return row;
+   });
+  }catch{throw new UnauthorizedException('Authentication required');}
+ }
  async list(authorization:unknown):Promise<{items:ModerationCaseSummary[]}>{
   if(process.env.SERVICES_ENABLE_PLATFORM_MODERATION_HTTP!=='enabled')
    throw new UnauthorizedException('Authentication required');
