@@ -67,7 +67,7 @@ export class PlatformModerationReadService{
      JOIN service_offers o ON o.id=s.offer_id
      WHERE c.id=$1::uuid AND c.subject_kind='offer' AND c.resource_scope='offer:'||o.id::text
      AND c.resource_scope=ANY($2::varchar[]) AND c.state IN ('triage','in_review','decision')
-     AND o.professional_id IS NOT NULL AND o.organization_id IS NULL
+     AND ((o.professional_id IS NOT NULL AND o.organization_id IS NULL) OR (o.professional_id IS NULL AND o.organization_id IS NOT NULL AND $5::boolean))
      AND o.revision=s.offer_revision AND o.status IN ('DRAFT','PAUSED')
      AND EXISTS(
       SELECT 1 FROM platform_admin_grants g JOIN platform_admin_staff staff ON staff.id=g.staff_id
@@ -79,7 +79,7 @@ export class PlatformModerationReadService{
       AND sess.revoked_at IS NULL AND sess.expires_at>clock_timestamp()
       AND sess.mfa_verified_at BETWEEN clock_timestamp()-interval '15 minutes' AND clock_timestamp()
      )
-    `,[caseId,scopes,principal.userId,hashAdminSessionToken(token,pepper)]);
+    `,[caseId,scopes,principal.userId,hashAdminSessionToken(token,pepper),process.env.SERVICES_ENABLE_CORPORATE_OFFER_MODERATION==='enabled']);
     const row=result.rows[0],completed=Date.now();
     if(result.rows.length!==1||!row||!UUID.test(row.offer_id)||row.case_id!==caseId.toLowerCase()||
      !Number.isSafeInteger(row.offer_revision)||row.offer_revision<1||row.current_revision!==row.offer_revision||
