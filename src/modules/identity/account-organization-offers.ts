@@ -41,3 +41,22 @@ export async function listOwnOrganizationOffers(db:Db,token:unknown,pepper:Buffe
  const items=result.rows.slice(0,20);
  return {items,next_cursor:result.rows.length>20?items[19].id:null};
 }
+
+export type OwnOrganizationPage={items:Array<{id:string;name:string;status:'draft'|'active'}>;next_cursor:string|null};
+/** Inventory uses the same unrestricted live membership policy as offer writes. */
+export async function listOwnOrganizations(db:Db,token:unknown,pepper:Buffer,cursor:unknown):Promise<OwnOrganizationPage>{
+ if(cursor!==undefined&&(typeof cursor!=='string'||!UUID.test(cursor)))throw new BadRequestException('Invalid organization inventory request');
+ const actor=await readAccountMe(db,token,pepper);
+ if(!actor)throw new UnauthorizedException('Authentication required');
+ const result=await db.query<OwnOrganizationPage['items'][number]>(`
+ SELECT o.id::text,o.name,lower(o.status::text) AS status
+ FROM organizations o WHERE o.status IN ('DRAFT','ACTIVE')
+ AND ($2::uuid IS NULL OR o.id>$2::uuid)
+ AND EXISTS(SELECT 1 FROM organization_members m WHERE m.organization_id=o.id
+ AND m.user_id=$1::uuid AND m.revoked_at IS NULL AND m.role IN ('OWNER','ADMIN')
+ AND (m.scope IS NULL OR m.scope='{}'::jsonb))
+ ORDER BY o.id LIMIT 21
+ `,[actor.user_id,typeof cursor==='string'?cursor.toLowerCase():null]);
+ const items=result.rows.slice(0,20);
+ return {items,next_cursor:result.rows.length>20?items[19].id:null};
+}
