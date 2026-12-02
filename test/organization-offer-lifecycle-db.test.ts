@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {Client} from 'pg';
+import {ConflictException,NotFoundException} from '@nestjs/common';
+import {issueSessionToken} from '../src/modules/identity/session-proof.js';
+import {issueAdminSessionToken} from '../src/modules/admin/admin-session-token.js';
+import {advanceOfferModerationCase,decideOfferModerationCase} from '../src/modules/admin/admin-offer-decision.js';
+import {submitOwnOrganizationOfferModeration} from '../src/modules/identity/submit-organization-offer-moderation.js';
+import {activateOwnOrganizationOffer} from '../src/modules/identity/activate-organization-offer.js';
+import {withdrawOwnOrganizationOffer} from '../src/modules/identity/withdraw-organization-offer.js';
+import {updateOwnOrganizationOfferDraft} from '../src/modules/identity/update-organization-offer.js';
+import {readOwnOrganizationOfferModerationStatus} from '../src/modules/identity/organization-offer-moderation-status.js';
+
+test('corporate offer lifecycle requires exact revision review and live membership',{timeout:30000},async()=>{
+ const db=new Client({connectionString:process.env.DATABASE_URL});
+ const id=randomUUID,pepper=randomBytes(32),owner=issueSessionToken(pepper),admin=issueAdminSessionToken(pepper);
+ const user=id(),person=id(),org=id(),member=id(),definition=id(),offer=id(),staffUser=id(),staff=id();
+ const flag='SERVICES_ENABLE_CORPORATE_OFFER_MODERATION',previous=process.env[flag];
+ await db.connect();
+ try{
+  process.env[flag]='enabled';
+  await db.query('BEGIN');
+  await db.query("SET LOCAL statement_timeout='10s'");
+  await db.query('INSERT INTO users(id) VALUES($1),($2)',[user,staffUser]);
+  await db.query('INSERT INTO persons(id,user_id) VALUES($1,$2)',[person,user]);
+  await db.query("INSERT INTO sessions(id,user_id,token_hash,family_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 day')",[id(),user,owner.hash,id()]);
+  await db.query("INSERT INTO organizations(id,owner_person_id,slug,name,status) VALUES($1,$2,$3,'Corporate test','ACTIVE')",[org,person,org]);
+  await db.query("INSERT INTO organization_members(id,organization_id,user_id,role) VALUES($1,$2,$3,'OWNER')",[member,org,user]);
+  await db.query('INSERT INTO service_definitions(id,code,name) VALUES($1,$2,$2)',[definition,definition]);
+  await db.query("INSERT INTO service_offers(id,definition_id,organization_id,title,status,delivery_mode,contacts) VALUES($1,$2,$3,'Corporate offer','DRAFT','online','{}'::jsonb)",[offer,definition,org]);
+  await db.query("INSERT INTO platform_admin_staff(id,user_id,role) VALUES($1,$2,'operator')",[staff,staffUser]);
+  await db.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[id(),staff,'offer:'+offer]);
+  await db.query("INSERT INTO platform_admin_sessions(id,staff_id,token_hash,mfa_verified_at,expires_at) VALUES($1,$2,$3,now()-interval '1 minute',now()+interval '1 hour')",[id(),staff,admin.tokenHash]);
+  await db.query("INSERT INTO platform_admin_totp_factors(staff_id,encrypted_secret,key_version,created_at,activated_at) VALUES($1,'integration-test-placeholder-encrypted-envelope','test-v1',now()-interval '4 minutes',now()-interval '3 minutes')",[staff]);
+  const match=(rev:number)=>'"'+rev+'"';
+  const submit=(rev:number)=>submitOwnOrganizationOfferModeration(db,owner.token,pepper,org,offer,match(rev),{});
+  const activate=(rev:number,action='publish')=>activateOwnOrganizationOffer(db,owner.token,pepper,org,offer,match(rev),{},action);
+  const edit=(rev:number)=>updateOwnOrganizationOfferDraft(db,owner.token,pepper,org,offer,match(rev),{title:'Corrected offer'});
+  const status=()=>readOwnOrganizationOfferModerationStatus(db,owner.token,pepper,org,offer);
+  const review=(caseId:string,rev:number,state:'in_review'|'decision')=>advanceOfferModerationCase(db,admin.token,pepper,caseId,{offer_id:offer,offer_revision:rev,state});
+  const decide=(caseId:string,rev:number,decision:'APPROVE'|'REJECT')=>decideOfferModerationCase(db,admin.token,pepper,caseId,{offer_id:offer,offer_revision:rev,decision});
+  assert.equal((await status()).state,'not_submitted');
+  await assert.rejects(activate(1),ConflictException);
+  const first=await submit(1);
+  assert.deepEqual(await submit(1),first);
+  assert.equal((await status()).state,'pending');
+  await assert.rejects(edit(1),ConflictException);
+  await assert.rejects(review(first.case_id,1,'decision'),ConflictException);
+  await review(first.case_id,1,'in_review');
+  assert.equal((await submit(1)).state,'in_review');
+  await review(first.case_id,1,'decision');
+  await decide(first.case_id,1,'REJECT');
+  assert.equal((await status()).state,'rejected');
+  await assert.rejects(activate(1),ConflictException);
+  await assert.rejects(submit(1),ConflictException);
+  assert.equal((await edit(1)).revision,2);
+  const second=await submit(2);
+  await review(second.case_id,2,'in_review');
+  await review(second.case_id,2,'decision');
+  await decide(second.case_id,2,'APPROVE');
+  assert.equal((await status()).state,'approved');
+  assert.deepEqual(await activate(2),{id:offer,status:'published',revision:3});
+  assert.deepEqual(await withdrawOwnOrganizationOffer(db,owner.token,pepper,org,offer,match(3),{},'pause'),{id:offer,status:'paused',revision:4});
+  await assert.rejects(activate(4,'resume'),ConflictException);
+  const third=await submit(4);
+  await review(third.case_id,4,'in_review');
+  await review(third.case_id,4,'decision');
+  await decide(third.case_id,4,'APPROVE');
+  assert.deepEqual(await activate(4,'resume'),{id:offer,status:'published',revision:5});
+  await db.query('UPDATE organization_members SET revoked_at=now() WHERE id=$1',[member]);
+  await assert.rejects(status(),NotFoundException);
+ }finally{
+  if(previous===undefined)delete process.env[flag];else process.env[flag]=previous;
+  try{await db.query('ROLLBACK');}finally{await db.end();}
+ }
+});
