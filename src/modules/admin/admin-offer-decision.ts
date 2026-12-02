@@ -88,3 +88,63 @@ export async function decideOfferModerationCase(
  await db.query('INSERT INTO professional_offer_moderation_decisions(id,case_id,offer_id,offer_revision,actor_staff_id,decision) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5::uuid,$6)',[randomUUID(),cmd.caseId,cmd.offerId,cmd.offerRevision,staffId,cmd.decision]);
  return receipt;
 }
+
+export type OfferReviewTransitionReceipt={case_id:string;offer_id:string;offer_revision:number;state:'in_review'|'decision'};
+/** Sequential review transitions only; final approval/rejection is a separate operation. */
+export async function advanceOfferModerationCase(db:Db,bearer:unknown,pepper:Buffer,caseId:unknown,body:unknown):Promise<OfferReviewTransitionReceipt>{
+ if(!body||typeof body!=='object'||Object.getPrototypeOf(body)!==Object.prototype)throw new BadRequestException('Invalid transition');
+ const fields=Object.getOwnPropertyDescriptors(body);
+ if(Reflect.ownKeys(body).some(k=>typeof k!=='string')||Object.keys(fields).sort().join(',')!=='offer_id,offer_revision,state'||Object.values(fields).some(d=>!d.enumerable||!Object.hasOwn(d,'value')))throw new BadRequestException('Invalid transition');
+ const target=fields.state.value;
+ if(target!=='in_review'&&target!=='decision')throw new BadRequestException('Invalid transition');
+ const cmd=parseOfferDecision(caseId,{offer_id:fields.offer_id.value,offer_revision:fields.offer_revision.value,decision:'REJECT'});
+ const scope='offer:'+cmd.offerId;
+ const now=Date.now();
+ const principal=await resolvePlatformAdminSession(db,bearer,pepper,now);
+ if(!principal||!canPerformAdminOperation(principal,'moderation.decide',scope,now))
+  throw new UnauthorizedException('Authentication required');
+ const tokenHash=hashAdminSessionToken(bearer,pepper);
+ // Current authority is locked so revocation/grant removal cannot race the
+ // write between authorization and decision. The per-scope grant is required
+ // even for owner/admin; auditor is never allowed to decide.
+ const authority=await db.query<{staff_id:string}>(`
+  SELECT staff.id::text AS staff_id
+  FROM platform_admin_sessions AS session
+  JOIN platform_admin_staff AS staff ON staff.id=session.staff_id
+  JOIN users AS account ON account.id=staff.user_id
+  JOIN platform_admin_grants AS grant_row ON grant_row.staff_id=staff.id
+  JOIN platform_admin_totp_factors AS factor ON factor.staff_id=staff.id
+  WHERE session.token_hash=$1 AND staff.user_id=$2::uuid
+    AND grant_row.scope=$3 AND staff.role IN ('owner','admin','operator')
+    AND staff.disabled_at IS NULL AND account.status='ACTIVE'
+    AND factor.activated_at IS NOT NULL AND factor.disabled_at IS NULL
+    AND factor.activated_at<=session.mfa_verified_at
+    AND session.revoked_at IS NULL
+    AND session.expires_at>clock_timestamp()
+    AND session.mfa_verified_at<=clock_timestamp()
+    AND session.mfa_verified_at>=clock_timestamp()-interval '15 minutes'
+  FOR SHARE OF session,staff,account,grant_row,factor`,[tokenHash,principal.userId,scope]);
+ if(!authority||authority.rows.length!==1||!authority.rows[0]?.staff_id)
+  throw new UnauthorizedException('Authentication required');
+ const staffId=authority.rows[0].staff_id;
+ // Lock offer before case, matching the database trigger.
+ const offer=await db.query<{revision:number;status:string}>(
+  'SELECT revision,status::text FROM service_offers WHERE id=$1::uuid AND professional_id IS NOT NULL AND organization_id IS NULL FOR SHARE',[cmd.offerId]);
+ if(offer.rows.length!==1||offer.rows[0].revision!==cmd.offerRevision||!['DRAFT','PAUSED'].includes(offer.rows[0].status))
+  throw new ConflictException('Offer revision conflict');
+ const moderation=await db.query<{resource_scope:string;subject_kind:string;state:string}>(
+  'SELECT resource_scope,subject_kind,state FROM platform_moderation_cases WHERE id=$1::uuid FOR UPDATE',[cmd.caseId]);
+ const row=moderation.rows[0];
+ if(moderation.rows.length!==1||row.resource_scope!==scope||row.subject_kind!=='offer')throw new ConflictException('Moderation case unavailable');
+
+ const submission=await db.query<{offer_id:string;offer_revision:number}>('SELECT offer_id::text,offer_revision FROM professional_offer_moderation_submissions WHERE case_id=$1::uuid FOR SHARE',[cmd.caseId]);
+ if(submission.rows.length!==1||submission.rows[0]?.offer_id!==cmd.offerId||submission.rows[0]?.offer_revision!==cmd.offerRevision)throw new ConflictException('Moderation submission revision conflict');
+ const receipt:OfferReviewTransitionReceipt={case_id:cmd.caseId,offer_id:cmd.offerId,offer_revision:cmd.offerRevision,state:target};
+ const expected=target==='in_review'?'triage':'in_review';
+ if(row.state===target)return receipt;
+ if(row.state!==expected)throw new ConflictException('Moderation case state conflict');
+ const result=await db.query('UPDATE platform_moderation_cases SET state=$2 WHERE id=$1::uuid AND state=$3',[cmd.caseId,target,expected]);
+ if(result.rowCount!==1)throw new ConflictException('Moderation case state conflict');
+ await db.query('INSERT INTO professional_offer_review_transitions(case_id,offer_id,offer_revision,actor_staff_id,from_state,to_state) VALUES($1::uuid,$2::uuid,$3,$4::uuid,$5,$6)',[cmd.caseId,cmd.offerId,cmd.offerRevision,staffId,expected,target]);
+ return receipt;
+}
