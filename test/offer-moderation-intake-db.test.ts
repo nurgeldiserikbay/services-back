@@ -36,6 +36,8 @@ test('offer moderation intake is owner scoped, revision bound and replay safe',{
   assert.deepEqual(await submit(),receipt);
   assert.deepEqual((await db.query('SELECT case_id::text,offer_revision FROM professional_offer_moderation_submissions WHERE offer_id=$1',[offer])).rows,[{case_id:receipt.case_id,offer_revision:1}]);
   assert.deepEqual((await db.query('SELECT status::text,revision FROM service_offers WHERE id=$1',[offer])).rows,[{status:'DRAFT',revision:1}]);
+  await db.query("UPDATE platform_moderation_cases SET state='in_review' WHERE id=$1",[receipt.case_id]);
+  assert.deepEqual(await submit(),{...receipt,state:'in_review'});
   await db.query("UPDATE platform_moderation_cases SET state='decision' WHERE id=$1",[receipt.case_id]);
   assert.deepEqual(await submit(),{...receipt,state:'decision'});
   await db.query('SAVEPOINT edited');
@@ -49,5 +51,12 @@ test('offer moderation intake is owner scoped, revision bound and replay safe',{
    await db.query('ROLLBACK TO SAVEPOINT immutable');
    await db.query('RELEASE SAVEPOINT immutable');
   }
+  await db.query("UPDATE platform_moderation_cases SET state='closed' WHERE id=$1",[receipt.case_id]);
+  await assert.rejects(submit(),ConflictException,'closed submission without decision requires a new revision');
+  assert.equal((await db.query('SELECT count(*)::int AS total FROM platform_moderation_cases WHERE resource_scope=$1',['offer:'+offer])).rows[0].total,1);
+  await db.query('UPDATE service_offers SET revision=2 WHERE id=$1',[offer]);
+  const next=await submit(auth.token,'"2"');
+  assert.notEqual(next.case_id,receipt.case_id);
+  assert.deepEqual(next,{case_id:next.case_id,offer_id:offer,offer_revision:2,state:'triage'});
  }finally{try{await db.query('ROLLBACK');}finally{await db.end();}}
 });
