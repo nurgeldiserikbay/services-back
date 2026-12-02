@@ -4,7 +4,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {Client} from 'pg';
 import {BadRequestException,ConflictException,UnauthorizedException} from '@nestjs/common';
 import {issueAdminSessionToken} from '../src/modules/admin/admin-session-token.js';
-import {parseOfferDecision,decideOfferModerationCase} from '../src/modules/admin/admin-offer-decision.js';
+import {parseOfferDecision,decideOfferModerationCase,advanceOfferModerationCase} from '../src/modules/admin/admin-offer-decision.js';
 
 test('offer moderation requires live scoped MFA and records exact revision without publishing',{timeout:30000},async()=>{
  const db=new Client({connectionString:process.env.DATABASE_URL});
@@ -49,7 +49,24 @@ test('offer moderation requires live scoped MFA and records exact revision witho
   await assert.rejects(decide(),ConflictException,'unsubmitted case must not be decided');
   await db.query("UPDATE platform_moderation_cases SET state='triage' WHERE id=$1",[caseId]);
   await db.query('INSERT INTO professional_offer_moderation_submissions(case_id,offer_id,offer_revision) VALUES($1,$2,1)',[caseId,offer]);
-  await db.query("UPDATE platform_moderation_cases SET state='decision' WHERE id=$1",[caseId]);
+  const advance=(state:'in_review'|'decision',revision=1)=>advanceOfferModerationCase(db,token.token,pepper,caseId,{offer_id:offer,offer_revision:revision,state});
+  await assert.rejects(advance('decision'),ConflictException,'cannot skip review');
+  await assert.rejects(advance('in_review',2),ConflictException,'cannot advance stale revision');
+  await assert.rejects(decide(),ConflictException,'triage cannot be decided');
+  await db.query("UPDATE platform_admin_staff SET role='auditor' WHERE id=$1",[staff]);
+  await assert.rejects(advance('in_review'),UnauthorizedException);
+  await db.query("UPDATE platform_admin_staff SET role='operator' WHERE id=$1",[staff]);
+  const review=await advance('in_review');
+  assert.deepEqual(review,{case_id:caseId,offer_id:offer,offer_revision:1,state:'in_review'});
+  assert.deepEqual(await advance('in_review'),review);
+  await assert.rejects(decide(),ConflictException,'review cannot be decided directly');
+  assert.deepEqual(await advance('decision'),{...review,state:'decision'});
+  await assert.rejects(advance('in_review'),ConflictException,'cannot move backwards');
+  assert.deepEqual((await db.query('SELECT from_state,to_state,actor_staff_id::text AS actor FROM professional_offer_review_transitions WHERE case_id=$1 ORDER BY to_state DESC',[caseId])).rows,[{from_state:'triage',to_state:'in_review',actor:staff},{from_state:'in_review',to_state:'decision',actor:staff}]);
+  await db.query('SAVEPOINT audit_immutable');
+  await assert.rejects(db.query('DELETE FROM professional_offer_review_transitions WHERE case_id=$1',[caseId]),(error:unknown)=>(error as {code?:string}).code==='23514');
+  await db.query('ROLLBACK TO SAVEPOINT audit_immutable');
+  await db.query('RELEASE SAVEPOINT audit_immutable');
   await db.query('SAVEPOINT stale_submission');
   await db.query('UPDATE service_offers SET revision=2 WHERE id=$1',[offer]);
   await assert.rejects(decide({...body,offer_revision:2}),ConflictException,'current offer revision cannot replace submitted revision');
