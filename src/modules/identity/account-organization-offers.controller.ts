@@ -5,6 +5,14 @@ import {AccountBearerSessionService} from './account-bearer-session.service.js';
 @Controller('me/organizations')
 export class AccountOrganizationOffersController{
  constructor(@Inject(AccountBearerSessionService) private readonly sessions:AccountBearerSessionService){}
+ @Get()
+ @Header('Cache-Control','private, no-store')
+ @Header('Pragma','no-cache')
+ @Header('X-Robots-Tag','noindex, nofollow')
+ listOrganizations(@Headers('authorization') authorization:unknown,@Query('cursor') cursor:unknown){
+  if(process.env.SERVICES_ENABLE_ORGANIZATION_INVENTORY!=='enabled')throw new NotFoundException('Organization unavailable');
+  return this.sessions.ownOrganizations(requireBearerSession(authorization),cursor);
+ }
  @Get(':id/offers')
  @Header('Cache-Control','private, no-store')
  @Header('Pragma','no-cache')
