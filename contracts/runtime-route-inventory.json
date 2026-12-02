@@ -13,6 +13,7 @@
     "GET /health",
     "GET /me",
     "GET /me/notifications",
+    "GET /me/organizations",
     "GET /me/organizations/{id}/offers",
     "GET /me/organizations/{id}/offers/{offerId}/moderation-status",
     "GET /me/professional-profiles",
