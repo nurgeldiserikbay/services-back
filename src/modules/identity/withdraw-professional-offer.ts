@@ -24,10 +24,11 @@ export async function withdrawOwnProfessionalOffer(db:Pick<PoolClient,'query'>,t
  const row=offer.rows[0],allowed=cmd.action==='pause'?['PUBLISHED']:['DRAFT','PAUSED'];
  if(!allowed.includes(row.status)||row.revision!==cmd.revision)throw new ConflictException('Offer state or revision conflict');
  const activity=await db.query<{blocked:boolean}>(`
- SELECT EXISTS(SELECT 1 FROM service_requests WHERE offer_id=$1::uuid AND status IN ('PENDING','ACCEPTED'))
+ SELECT EXISTS(SELECT 1 FROM platform_moderation_cases WHERE resource_scope='offer:'||$1::uuid::text AND state<>'closed' AND $2::text='archive')
+ OR EXISTS(SELECT 1 FROM service_requests WHERE offer_id=$1::uuid AND status IN ('PENDING','ACCEPTED'))
  OR EXISTS(SELECT 1 FROM service_assignments WHERE offer_id=$1::uuid AND status IN ('PROPOSED','ACCEPTED')) AS blocked
- `,[cmd.offerId]);
- if(activity.rows.length!==1||activity.rows[0].blocked!==false)throw new ConflictException('Offer has active obligations');
+ `,[cmd.offerId,cmd.action]);
+ if(activity.rows.length!==1||activity.rows[0].blocked!==false)throw new ConflictException('Offer has active obligations or moderation');
  const target=cmd.action==='pause'?'PAUSED':'ARCHIVED';
  const updated=await db.query<OfferWithdrawalReceipt>(
  "UPDATE service_offers SET status=$5::\"OfferStatus\",revision=revision+1 WHERE id=$1::uuid AND professional_id=$2::uuid AND organization_id IS NULL AND revision=$3 AND status::text=$4 RETURNING id::text,lower(status::text) AS status,revision",
