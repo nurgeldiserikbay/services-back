@@ -9,8 +9,10 @@ import {AccountCustomerRequestCreateController} from './account-customer-request
 
 import {AccountProfessionalProfilesController} from './account-professional-profiles.controller.js';
 
+import {AccountOrganizationOffersController} from './account-organization-offers.controller.js';
+
 @Module({
-  controllers:[AccountBearerSessionController,AccountMeController,AccountProfessionalProfilesController,AccountCustomerCompletionController,AccountCustomerRequestsController,AccountCustomerRequestCreateController],
+  controllers:[AccountBearerSessionController,AccountMeController,AccountProfessionalProfilesController,AccountOrganizationOffersController,AccountCustomerCompletionController,AccountCustomerRequestsController,AccountCustomerRequestCreateController],
   providers:[AccountBearerSessionService],
 })
 export class AccountBearerSessionModule{}
