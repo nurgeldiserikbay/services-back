@@ -61,7 +61,7 @@ export async function decideOfferModerationCase(
  const staffId=authority.rows[0].staff_id;
  // Lock offer before case, matching the database trigger.
  const offer=await db.query<{revision:number;status:string}>(
-  'SELECT revision,status::text FROM service_offers WHERE id=$1::uuid AND professional_id IS NOT NULL AND organization_id IS NULL FOR SHARE',[cmd.offerId]);
+  'SELECT revision,status::text FROM service_offers WHERE id=$1::uuid AND ((professional_id IS NOT NULL AND organization_id IS NULL) OR (professional_id IS NULL AND organization_id IS NOT NULL AND $2::boolean)) FOR SHARE',[cmd.offerId,process.env.SERVICES_ENABLE_CORPORATE_OFFER_MODERATION==='enabled']);
  if(offer.rows.length!==1||offer.rows[0].revision!==cmd.offerRevision||!['DRAFT','PAUSED'].includes(offer.rows[0].status))
   throw new ConflictException('Offer revision conflict');
  const moderation=await db.query<{resource_scope:string;subject_kind:string;state:string}>(
@@ -129,7 +129,7 @@ export async function advanceOfferModerationCase(db:Db,bearer:unknown,pepper:Buf
  const staffId=authority.rows[0].staff_id;
  // Lock offer before case, matching the database trigger.
  const offer=await db.query<{revision:number;status:string}>(
-  'SELECT revision,status::text FROM service_offers WHERE id=$1::uuid AND professional_id IS NOT NULL AND organization_id IS NULL FOR SHARE',[cmd.offerId]);
+  'SELECT revision,status::text FROM service_offers WHERE id=$1::uuid AND ((professional_id IS NOT NULL AND organization_id IS NULL) OR (professional_id IS NULL AND organization_id IS NOT NULL AND $2::boolean)) FOR SHARE',[cmd.offerId,process.env.SERVICES_ENABLE_CORPORATE_OFFER_MODERATION==='enabled']);
  if(offer.rows.length!==1||offer.rows[0].revision!==cmd.offerRevision||!['DRAFT','PAUSED'].includes(offer.rows[0].status))
   throw new ConflictException('Offer revision conflict');
  const moderation=await db.query<{resource_scope:string;subject_kind:string;state:string}>(
@@ -141,7 +141,11 @@ export async function advanceOfferModerationCase(db:Db,bearer:unknown,pepper:Buf
  if(submission.rows.length!==1||submission.rows[0]?.offer_id!==cmd.offerId||submission.rows[0]?.offer_revision!==cmd.offerRevision)throw new ConflictException('Moderation submission revision conflict');
  const receipt:OfferReviewTransitionReceipt={case_id:cmd.caseId,offer_id:cmd.offerId,offer_revision:cmd.offerRevision,state:target};
  const expected=target==='in_review'?'triage':'in_review';
- if(row.state===target)return receipt;
+ if(row.state===target){
+  const prior=await db.query('SELECT 1 FROM professional_offer_review_transitions WHERE case_id=$1::uuid AND offer_id=$2::uuid AND offer_revision=$3 AND to_state=$4 AND actor_staff_id=$5::uuid',[cmd.caseId,cmd.offerId,cmd.offerRevision,target,staffId]);
+  if(prior.rows.length===1)return receipt;
+  throw new ConflictException('Moderation transition evidence unavailable');
+ }
  if(row.state!==expected)throw new ConflictException('Moderation case state conflict');
  const result=await db.query('UPDATE platform_moderation_cases SET state=$2 WHERE id=$1::uuid AND state=$3',[cmd.caseId,target,expected]);
  if(result.rowCount!==1)throw new ConflictException('Moderation case state conflict');
