@@ -22,6 +22,7 @@ const identity=():Step[]=>[
 ];
 const owned=(status='DRAFT'):Step=>({sql:/FROM professional_profiles.*FOR UPDATE/,rows:[{status}],check:args=>assert.deepEqual(args,[profile,person])});
 const locked=(status='DRAFT',revision=1):Step=>({sql:/FROM service_offers.*organization_id IS NULL.*FOR UPDATE/,rows:[{status,revision}],check:args=>assert.deepEqual(args,[offer,profile])});
+const activity=(blocked=false):Step=>({sql:/platform_moderation_cases[\s\S]*service_requests[\s\S]*service_assignments/,rows:[{blocked}],check:args=>assert.deepEqual(args,[offer])});
 const edit=(db:Pick<PoolClient,'query'>,proof=token)=>updateOwnProfessionalOfferDraft(db,proof,pepper,profile,offer,'"1"',body);
 test('draft edit normalizes title and supports explicit null price',()=>{
  assert.deepEqual(parseDraftOfferEdit(profile,offer,'"1"',body),{profileId:profile,offerId:offer,revision:1,title:'Updated lesson',priceLabel:null});
@@ -47,17 +48,29 @@ test('paused and archived profiles reject edits',async()=>{
   const f=fixture([...identity(),owned(status)]);await assert.rejects(edit(f.db),ConflictException);f.done();
  }
 });
-test('stale revision and non-draft offers reject edits',async()=>{
- for(const row of [locked('DRAFT',2),locked('PUBLISHED'),locked('PAUSED'),locked('ARCHIVED')]){
+test('stale revision and public or archived offers reject edits',async()=>{
+ for(const row of [locked('DRAFT',2),locked('PUBLISHED'),locked('ARCHIVED')]){
   const f=fixture([...identity(),owned(),row]);await assert.rejects(edit(f.db),ConflictException);f.done();
  }
 });
 test('draft update binds owner profile, revision and explicit price removal',async()=>{
  const row={id:offer,definition_id:definition,title:'Updated lesson',status:'draft',revision:2,delivery_mode:'online',price_label:null};
- const f=fixture([...identity(),owned(),locked(),{sql:/UPDATE service_offers.*revision=revision\+1.*status='DRAFT'/,rows:[row],check:args=>assert.deepEqual(args,[offer,profile,1,true,'Updated lesson',true,null])}]);
+ const f=fixture([...identity(),owned(),locked(),activity(),{sql:/UPDATE service_offers.*revision=revision\+1.*status::text=\$8/,rows:[row],check:args=>assert.deepEqual(args,[offer,profile,1,true,'Updated lesson',true,null,'DRAFT'])}]);
  assert.deepEqual(await edit(f.db),row);f.done();
 });
 test('failed guarded update produces conflict',async()=>{
  const f=fixture([...identity(),owned(),locked(),{sql:/UPDATE service_offers/,rows:[]}]);
  await assert.rejects(edit(f.db),ConflictException);f.done();
+});
+
+test('draft and paused edits reject active moderation or obligations',async()=>{
+ for(const status of ['DRAFT','PAUSED']){
+  const f=fixture([...identity(),owned(),locked(status),activity(true)]);
+  await assert.rejects(edit(f.db),ConflictException);f.done();
+ }
+});
+test('paused edit preserves status and increments revision',async()=>{
+ const row={id:offer,definition_id:definition,title:'Updated lesson',status:'paused',revision:2,delivery_mode:'online',price_label:null};
+ const f=fixture([...identity(),owned(),locked('PAUSED'),activity(),{sql:/UPDATE service_offers.*status::text=\$8/,rows:[row],check:args=>assert.deepEqual(args,[offer,profile,1,true,'Updated lesson',true,null,'PAUSED'])}]);
+ assert.deepEqual(await edit(f.db),row);f.done();
 });
