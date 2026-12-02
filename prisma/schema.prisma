@@ -1124,5 +1124,19 @@ model ProfessionalOfferModerationSubmission {
  offerRevision Int @map("offer_revision")
  submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz(3)
  @@unique([offerId,offerRevision],map:"offer_submission_revision_unique")
+ @@unique([caseId,offerId,offerRevision],map:"offer_submission_identity_unique")
  @@map("professional_offer_moderation_submissions")
+}
+
+/** Append-only audit of sequential offer review. */
+model ProfessionalOfferReviewTransition {
+ caseId String @map("case_id") @db.Uuid
+ offerId String @map("offer_id") @db.Uuid
+ offerRevision Int @map("offer_revision")
+ actorStaffId String @map("actor_staff_id") @db.Uuid
+ fromState String @map("from_state") @db.VarChar(16)
+ toState String @map("to_state") @db.VarChar(16)
+ transitionedAt DateTime @default(now()) @map("transitioned_at") @db.Timestamptz(3)
+ @@id([caseId,toState])
+ @@map("professional_offer_review_transitions")
 }
