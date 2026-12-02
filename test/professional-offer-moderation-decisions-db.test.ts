@@ -12,8 +12,8 @@ test('offer moderation evidence is scoped, revision-bound and immutable',{timeou
   const user=randomUUID(),staff=randomUUID(),person=randomUUID(),profession=randomUUID(),definition=randomUUID(),profile=randomUUID(),offer=randomUUID(),decision=randomUUID();
   await db.query('INSERT INTO users(id) VALUES($1)',[user]);
   await db.query('INSERT INTO persons(id,user_id) VALUES($1,$2)',[person,user]);
-  await db.query('INSERT INTO professions(id,code,name) VALUES($1,$1::text,$1::text)',[profession]);
-  await db.query('INSERT INTO service_definitions(id,code,name) VALUES($1,$1::text,$1::text)',[definition]);
+  await db.query('INSERT INTO professions(id,code,name) VALUES($1::uuid,$1::uuid::text,$1::uuid::text)',[profession]);
+  await db.query('INSERT INTO service_definitions(id,code,name) VALUES($1::uuid,$1::uuid::text,$1::uuid::text)',[definition]);
   await db.query('INSERT INTO profession_services(profession_id,service_id) VALUES($1,$2)',[profession,definition]);
   await db.query("INSERT INTO professional_profiles(id,person_id,profession_id,slug,status) VALUES($1,$2,$3,$4,'DRAFT')",[profile,person,profession,profile]);
   await db.query("INSERT INTO service_offers(id,definition_id,professional_id,title,status,delivery_mode,contacts) VALUES($1,$2,$3,'Test offer','DRAFT','online','{}'::jsonb)",[offer,definition,profile]);
