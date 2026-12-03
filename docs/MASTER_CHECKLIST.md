@@ -762,6 +762,9 @@
 - Verified current `services-front/main` commit `afe59e9d86f7d2f8e7983cb045590fe09e144019`, [Frontend foundation CI #45220839044 PASS](https://github.com/nurgeldiserikbay/services-front/actions/runs/45220839044). `apps/web/tests/live-chrome-accessibility.e2e.mjs` runs the built application in real headless Chromium with mobile emulation **320/375/768 CSS px** for both locales and asserts no overflow or clipped interactive search/filter/navigation controls, viewport/landmarks and keyboard search/reset. `apps/web/tests/mobile-layout.test.mjs` covers narrow CSS grid and touch target fallbacks.
 - Accept only **Responsive mobile layout** for the covered public catalog/search interface. Physical-device testing, authenticated areas, release accessibility and performance remain OPEN; do not infer KZ deployment acceptance.
 
+### 2026-12-03 — backend TOTP acceptance reconciliation (29/117 → 30/117)
+- Promote only TOTP MFA and replay defense based on exact green backend CI and reviewed regression scope. Browser MFA login, factor lifecycle and production remain open. Historical counts above are unchanged as snapshots.
+
 ## Acceptance items
 
 ### Architecture & infrastructure
@@ -845,7 +848,7 @@
 
 - [ ] Owner/admin/operator/auditor roles — Prepared; verification pending
 - [ ] Separate admin token domain — Prepared; verification pending
-- [ ] TOTP MFA and replay defense — Prepared; verification pending
+- [x] TOTP MFA and replay defense — Verified 2026-12-03 for backend cryptographic verification, durable failed-attempt accounting, lockout, atomic replay counter consumption/session issuance, replay denial and transaction rollback; test/admin-totp-session-flow.test.ts and test/admin-totp-login-attempt.test.ts, privileged MFA schema/transaction and PostgreSQL MFA/session gates passed in [Backend CI #46950343418](https://github.com/nurgeldiserikbay/services-back/actions/runs/46950343418) at `9d282c249653762ddf758a17d5a3d64c4018626b`. Actual browser MFA login and trusted ingress remain separate open gates.
 - [ ] TOTP disable/delete invalidates sessions — Prepared; verification pending
 - [ ] DB-authoritative session grants — Prepared; verification pending
 - [ ] Moderation and authorization — Pending verification
