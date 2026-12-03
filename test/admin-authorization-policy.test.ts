@@ -10,14 +10,18 @@ function principal(role:PlatformRole){
  return {userId:randomUUID(),role,sessionExpiresAt:now+60_000,
   mfaVerifiedAt:now-1_000,resourceScopes:[scope]};
 }
-const ops:readonly AdminOperation[]=['moderation.read','moderation.decide',
+const ops=['moderation.read','moderation.decide',
+ 'moderation.appeal.decide','moderation.appeal.assign',
  'audit.read','taxonomy.read','taxonomy.publish','platform_roles.read',
- 'platform_roles.manage','notifications.requeue'];
+ 'platform_roles.manage','notifications.requeue'] as const satisfies readonly AdminOperation[];
+// Compile-time exhaustiveness: adding an operation requires updating this matrix.
+const exhaustiveOperations: Exclude<AdminOperation,typeof ops[number]> extends never ? true : never = true;
+assert.equal(exhaustiveOperations,true);
 
 test('role permission matrix denies ungranted operations',()=>{
  const expected:Record<PlatformRole,readonly AdminOperation[]>={
   owner:ops,
-  admin:['moderation.read','moderation.decide','audit.read','taxonomy.read',
+  admin:['moderation.read','moderation.decide','moderation.appeal.decide','moderation.appeal.assign','audit.read','taxonomy.read',
    'taxonomy.publish','platform_roles.read','notifications.requeue'],
   operator:['moderation.read','moderation.decide','taxonomy.read'],
   auditor:['moderation.read','audit.read','taxonomy.read'],
