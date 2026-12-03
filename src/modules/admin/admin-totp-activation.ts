@@ -2,7 +2,7 @@ import type {Pool,PoolClient} from 'pg';
 import {openAdminTotpSecret} from './admin-totp-secret.js';
 import {verifyAdminTotp} from './admin-totp.js';
 import {consumeAdminTotpEnrollmentCounter} from './admin-totp-replay.js';
-import {isAdminMfaLocked,recordAdminMfaFailure} from './admin-mfa-attempts.js';
+import {isAdminMfaLocked,recordAdminEnrollmentFailure} from './admin-mfa-attempts.js';
 import {recordAdminMfaSecurityEvent} from './admin-mfa-security-audit.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -70,7 +70,7 @@ export async function activateProvisionedAdminTotp(
   if(counter===null){
    // Failed enrollment codes must be committed to the same durable
    // lockout budget as login guesses, never rolled back.
-   await recordAdminMfaFailure(client,staffId,now);
+   await recordAdminEnrollmentFailure(client,staffId,now);
    await recordAdminMfaSecurityEvent(client,staffId,'totp_activation_failed');
    await client.query('COMMIT');began=false;return false;
   }
@@ -78,7 +78,7 @@ export async function activateProvisionedAdminTotp(
    // Replayed enrollment codes are rejected and charged to the same
    // persistent failure budget as invalid codes. Rolling back here would
    // allow unlimited repeated attempts without triggering lockout.
-   await recordAdminMfaFailure(client,staffId,now);
+   await recordAdminEnrollmentFailure(client,staffId,now);
    await recordAdminMfaSecurityEvent(client,staffId,'totp_activation_failed');
    await client.query('COMMIT');began=false;return false;
   }
