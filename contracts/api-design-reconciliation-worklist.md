@@ -1,0 +1,94 @@
+# API design/runtime reconciliation worklist
+
+Source: `contracts/api-design-gap-baseline.json`. Static inventory: 65 design, 69 runtime, 29 shared, 36 design-only, 40 runtime-only. No route is declared equivalent or implemented solely on this basis. Production flags remain unchanged.
+
+## Candidate replacements requiring DTO, authorization and semantic review
+
+| Design | Runtime candidate | Status |
+|---|---|---|
+| `GET /me/requests` | `GET /account/requests` | Candidate only |
+| `POST /requests` | `POST /account/requests` | Candidate only |
+| `POST /requests/{id}/complete` | `POST /account/requests/{id}/complete` | Candidate only |
+| `POST /auth/challenges` | `POST /auth/private/account/challenges` | Candidate only |
+| `POST /auth/challenges/{id}/verify` | `POST /auth/private/account/verify` | Candidate only |
+| `POST /service-offers` | `POST /me/professional-profiles/{id}/offers; POST /me/organizations/{id}/offers` | Candidate only |
+| `PATCH /service-offers/{id}` | `PATCH /me/professional-profiles/{id}/offers/{offerId}; PATCH /me/organizations/{id}/offers/{offerId}` | Candidate only |
+| `POST /me/professional-profiles/{id}/lifecycle` | `POST /me/professional-profiles/{id}/publish` | Candidate only |
+
+## Other design-only routes requiring implementation or approved deferral
+
+- [ ] `DELETE /me/saved-items/{id}`
+- [ ] `GET /geo/suggestion`
+- [ ] `GET /me/availability-allocations`
+- [ ] `GET /me/reliability`
+- [ ] `GET /me/saved-items`
+- [ ] `GET /organizations/{id}/professionals/{profile_id}`
+- [ ] `GET /public-availability`
+- [ ] `GET /requests/{id}/cancellation-preview`
+- [ ] `GET /sellers/{kind}/{id}/reliability`
+- [ ] `GET /service-offers/{id}/cancellation-policy`
+- [ ] `PATCH /requests/{id}/schedule`
+- [ ] `POST /admin/no-show-claims/{claimId}/decision`
+- [ ] `POST /auth/logout-all`
+- [ ] `POST /auth/refresh`
+- [ ] `POST /experiences/{id}/reviews`
+- [ ] `POST /guest-requests/recovery/challenges`
+- [ ] `POST /guest-requests/recovery/challenges/{id}/verify`
+- [ ] `POST /guest-requests/recovery/requests/{id}/session`
+- [ ] `POST /me/saved-items`
+- [ ] `POST /organizations`
+- [ ] `POST /organizations/{id}/affiliation-invites`
+- [ ] `POST /reliability-events/{id}/appeal`
+- [ ] `POST /requests/{id}/no-show-claims`
+- [ ] `POST /requests/{id}/no-show-claims/{claimId}/response`
+- [ ] `PUT /me/availability-allocations`
+- [ ] `PUT /organizations/{id}/professionals/{profile_id}/view`
+- [ ] `PUT /professional-profiles/{id}/company-views/{organization_id}/permissions`
+- [ ] `PUT /service-offers/{id}/cancellation-policy`
+
+## Runtime-only routes requiring design contract review
+
+- [ ] `DELETE /auth/sessions/{id}`
+- [ ] `GET /account/requests`
+- [ ] `GET /admin/moderation/cases`
+- [ ] `GET /admin/moderation/cases/{id}/offer-detail`
+- [ ] `GET /health`
+- [ ] `GET /me/organizations`
+- [ ] `GET /me/organizations/{id}/offers`
+- [ ] `GET /me/organizations/{id}/offers/{offerId}/moderation-status`
+- [ ] `GET /me/professional-profiles/{id}/appealable-rejection`
+- [ ] `GET /me/professional-profiles/{id}/offers`
+- [ ] `GET /me/professional-profiles/{id}/offers/{offerId}/moderation-status`
+- [ ] `GET /me/professional-profiles/{id}/preview`
+- [ ] `GET /requests/{id}/schedule-proposals/active`
+- [ ] `PATCH /me/organizations/{id}/offers/{offerId}`
+- [ ] `PATCH /me/professional-profiles/{id}/offers/{offerId}`
+- [ ] `POST /account/requests`
+- [ ] `POST /account/requests/{id}/complete`
+- [ ] `POST /admin/moderation/cases/{id}/decision`
+- [ ] `POST /admin/moderation/cases/{id}/offer-advance`
+- [ ] `POST /admin/moderation/cases/{id}/offer-decision`
+- [ ] `POST /admin/session/logout`
+- [ ] `POST /auth/private/account/challenges`
+- [ ] `POST /auth/private/account/verify`
+- [ ] `POST /guest-requests/{id}/completion/challenges`
+- [ ] `POST /guest-requests/{id}/completion/challenges/{challengeId}/verify`
+- [ ] `POST /guest-requests/{id}/completion/confirm`
+- [ ] `POST /me/organizations/{id}/offers`
+- [ ] `POST /me/organizations/{id}/offers/{offerId}/archive`
+- [ ] `POST /me/organizations/{id}/offers/{offerId}/pause`
+- [ ] `POST /me/organizations/{id}/offers/{offerId}/publish`
+- [ ] `POST /me/organizations/{id}/offers/{offerId}/resume`
+- [ ] `POST /me/organizations/{id}/offers/{offerId}/submit-moderation`
+- [ ] `POST /me/professional-profiles/{id}/appeals`
+- [ ] `POST /me/professional-profiles/{id}/offers`
+- [ ] `POST /me/professional-profiles/{id}/offers/{offerId}/archive`
+- [ ] `POST /me/professional-profiles/{id}/offers/{offerId}/pause`
+- [ ] `POST /me/professional-profiles/{id}/offers/{offerId}/publish`
+- [ ] `POST /me/professional-profiles/{id}/offers/{offerId}/resume`
+- [ ] `POST /me/professional-profiles/{id}/offers/{offerId}/submit-moderation`
+- [ ] `POST /me/professional-profiles/{id}/publish`
+
+## Closure criteria
+
+For each entry, record an approved disposition (equivalent, intentional divergence, missing implementation, deferred), request/response schema, actor/scope, feature flag, error contract and executable evidence. No removal from baseline without updated design and review. Candidate replacements are not approved migrations.
