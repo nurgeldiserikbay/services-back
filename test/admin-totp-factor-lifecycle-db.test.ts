@@ -69,6 +69,15 @@ test('real PostgreSQL owner factor revocation invalidates every target session a
   assert.ok(await resolvePlatformAdminSession(pool,two.token,pepper,now));
   assert.equal(await revokeAdminTotpFactorAndSessions(pool,target,one.token,pepper,now),false,'operator cannot revoke');
   assert.ok(await resolvePlatformAdminSession(pool,one.token,pepper,now));
+  // Owner status alone must not confer access to a different staff identity.
+  assert.equal(await revokeAdminTotpFactorAndSessions(pool,owner,actor.token,pepper,now),false,'owner has no grant for own factor');
+  assert.ok(await resolvePlatformAdminSession(pool,actor.token,pepper,now));
+  await pool.query('DELETE FROM platform_admin_grants WHERE staff_id=$1 AND scope=$2',[owner,'admin_security:'+target]);
+  assert.equal(await revokeAdminTotpFactorAndSessions(pool,target,actor.token,pepper,now),false,'removed grant denies revocation');
+  assert.ok(await resolvePlatformAdminSession(pool,one.token,pepper,now));
+  const deniedAudit=await pool.query('SELECT id FROM platform_admin_security_events WHERE target_staff_id IN ($1,$2)',[owner,target]);
+  assert.equal(deniedAudit.rowCount,0,'denied operations must not write successful audit');
+  await pool.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[randomUUID(),owner,'admin_security:'+target]);
   assert.equal(await revokeAdminTotpFactorAndSessions(pool,target,actor.token,pepper,now),true);
   assert.equal(await resolvePlatformAdminSession(pool,one.token,pepper,now),null);
   assert.equal(await resolvePlatformAdminSession(pool,two.token,pepper,now),null);
