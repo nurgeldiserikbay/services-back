@@ -7,7 +7,7 @@ import {confirmCustomerRequestCompletion,CustomerCompletionRejected} from
 
 async function withFixture(
  callback:(db:Client,ids:{request:string;customer:string;seller:string})=>Promise<void>,
- options:{guest?:boolean;status?:'PENDING'|'ACCEPTED'|'DECLINED'}={},
+ options:{guest?:boolean;personal?:boolean;status?:'PENDING'|'ACCEPTED'|'DECLINED'}={},
 ){
  if(!process.env.DATABASE_URL)throw Error('DATABASE_URL required');
  const db=new Client({connectionString:process.env.DATABASE_URL});
@@ -19,7 +19,11 @@ async function withFixture(
   await db.query('INSERT INTO users(id) VALUES($1),($2)',[user,sellerUser]);
   await db.query('INSERT INTO persons(id,user_id) VALUES($1,$2),($3,$4)',
    [person,user,sellerPerson,sellerUser]);
-  await db.query(`INSERT INTO organizations
+  if(options.personal){
+   const profession=randomUUID();
+   await db.query('INSERT INTO professions(id,code,name) VALUES($1,$2,$3)',[profession,'review-'+randomUUID(),'Review profession']);
+   await db.query("INSERT INTO professional_profiles(id,person_id,profession_id,slug) VALUES($1,$2,$3,$4)",[seller,sellerPerson,profession,'review-'+randomUUID()]);
+  }else await db.query(`INSERT INTO organizations
    (id,owner_person_id,slug,name,status)
    VALUES($1,$2,$3,'Completion fixture','ACTIVE')`,
    [seller,sellerPerson,'completion-'+randomUUID()]);
@@ -27,7 +31,7 @@ async function withFixture(
    VALUES($1,$2,'Completion fixture')`,
    [definition,'completion-'+randomUUID()]);
   await db.query(`INSERT INTO service_offers
-   (id,definition_id,organization_id,title,status,delivery_mode,contacts)
+   (id,definition_id,${options.personal?'professional_id':'organization_id'},title,status,delivery_mode,contacts)
    VALUES($1,$2,$3,'Completion offer','PUBLISHED','online','{}'::jsonb)`,
    [offer,definition,seller]);
   if(options.guest){
@@ -38,8 +42,8 @@ async function withFixture(
   }
   await db.query(`INSERT INTO service_requests
    (id,offer_id,customer_person_id,guest_contact_id,source_context,
-    seller_organization_id,status,accepted_at,note)
-   VALUES($1,$2,$3,$4,'ORGANIZATION',$5,$6::"RequestStatus",
+    ${options.personal?'seller_professional_id':'seller_organization_id'},status,accepted_at,note)
+   VALUES($1,$2,$3,$4,'${options.personal?'PERSONAL':'ORGANIZATION'}',$5,$6::"RequestStatus",
     CASE WHEN $6='ACCEPTED' THEN now() ELSE NULL END,'Private fixture note')`,
    [request,offer,options.guest?null:person,
     options.guest?guestContact:null,seller,options.status??'ACCEPTED']);
@@ -141,4 +145,19 @@ test('confirmed customer can submit one verified organization review; other auth
   await assert.rejects(submitCustomerReview(db,f.customer,f.request,{...body,rating:1}),denied('conflict'));
   assert.equal((await db.query('SELECT id FROM reviews WHERE experience_id=(SELECT id FROM service_experiences WHERE request_id=$1)',[f.request])).rowCount,1);
  });
+});
+
+test('verified personal service review targets only the contracting professional',async()=>{
+ const {submitCustomerReview,CustomerReviewRejected}=await import('../src/modules/requests/submit-customer-review.js');
+ await withFixture(async(db,f)=>{
+  await confirmCustomerRequestCompletion(db,f.request,f.customer,1);
+  const denied=(reason:string)=>(e:unknown)=>e instanceof CustomerReviewRejected&&e.reason===reason;
+  await assert.rejects(submitCustomerReview(db,f.customer,f.request,{target:'organization',rating:5}),denied('conflict'));
+  await assert.rejects(submitCustomerReview(db,randomUUID(),f.request,{target:'professional',rating:5}),denied('not_found'));
+  const receipt=await submitCustomerReview(db,f.customer,f.request,{target:'professional',rating:4});
+  assert.equal(receipt.target,'professional');
+  const saved=await db.query('SELECT professional_id,organization_id,author_person_id,rating,comment,verified_experience_snapshot,status::text FROM reviews WHERE id=$1',[receipt.id]);
+  assert.deepEqual(saved.rows,[{professional_id:f.seller,organization_id:null,author_person_id:f.customer,rating:4,comment:null,verified_experience_snapshot:true,status:'SUBMITTED'}]);
+  await assert.rejects(submitCustomerReview(db,f.customer,f.request,{target:'professional',rating:1}),denied('conflict'));
+ },{personal:true});
 });
