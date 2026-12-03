@@ -17,6 +17,20 @@ export async function recordAdminMfaFailure(
  staffId:unknown,
  now=Date.now(),
 ):Promise<{failedAttempts:number;lockedUntil:number|null}|null>{
+ return recordFailure(db,staffId,now,false);
+}
+
+/** Enrollment failures must share the durable lockout budget but only
+ * accept a pending, non-disabled factor. Login retains its active-only rule. */
+export async function recordAdminEnrollmentFailure(
+ db:Pick<PoolClient,'query'>,staffId:unknown,now=Date.now(),
+):Promise<{failedAttempts:number;lockedUntil:number|null}|null>{
+ return recordFailure(db,staffId,now,true);
+}
+
+async function recordFailure(
+ db:Pick<PoolClient,'query'>,staffId:unknown,now:number,enrollment:boolean,
+):Promise<{failedAttempts:number;lockedUntil:number|null}|null>{
  if(!db||typeof db.query!=='function'||
     typeof staffId!=='string'||!UUID.test(staffId)||
     !Number.isSafeInteger(now)||now<0||now>MAX_DATE_MS-LOCK_MS)
@@ -35,7 +49,7 @@ export async function recordAdminMfaFailure(
       WHERE grants.staff_id=staff.id)
     AND EXISTS (SELECT 1 FROM platform_admin_totp_factors factor
       WHERE factor.staff_id=staff.id
-        AND factor.activated_at IS NOT NULL AND factor.disabled_at IS NULL)
+        AND ${enrollment?'factor.activated_at IS NULL':'factor.activated_at IS NOT NULL'} AND factor.disabled_at IS NULL)
   ON CONFLICT (staff_id) DO UPDATE
   SET failed_attempts=CASE
     WHEN attempts.window_started_at<=to_timestamp($3::double precision/1000)
