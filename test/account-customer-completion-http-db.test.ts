@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import {AccountCustomerReviewController} from '../src/modules/identity/account-customer-review.controller.js';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -42,6 +43,7 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
  const db=new Client({connectionString:process.env.DATABASE_URL});
  await db.connect();await db.query('BEGIN');
  const previous=process.env.ACCOUNT_SESSION_HMAC_KEY;
+ const reviewFlag=process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP;
  const pepper=randomBytes(32);
  process.env.ACCOUNT_SESSION_HMAC_KEY=pepper.toString('base64');
  const owner=issueSessionToken(pepper),foreign=issueSessionToken(pepper);
@@ -78,7 +80,7 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
   const service=new AccountBearerSessionService({
    transaction:async<T>(work:(client:Client)=>Promise<T>)=>work(db),
   } as never);
-  @Module({controllers:[AccountCustomerCompletionController],
+  @Module({controllers:[AccountCustomerCompletionController,AccountCustomerReviewController],
    providers:[{provide:AccountBearerSessionService,useValue:service}]})
   class IsolatedCompletionModule{}
   app=await NestFactory.create(IsolatedCompletionModule,{logger:false});
@@ -90,6 +92,16 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
     'If-Match':match,'Content-Type':'application/json'},body,redirect:'manual',
   });
 
+  const reviewUrl=(await app.getUrl())+'/v1/account/requests/'+request+'/reviews';
+  const review=(token:string,body:unknown={target:'organization',rating:5})=>fetch(reviewUrl,{
+   method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+   body:JSON.stringify(body),redirect:'manual',
+  });
+  delete process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP;
+  assert.equal((await review(owner.token)).status,404,'review route is default off');
+  process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP='enabled';
+  assert.equal((await review('bad')).status,401);
+  assert.equal((await review(owner.token)).status,404,'no confirmed experience before completion');
   const stranger=await send(foreign.token,'"1"');
   assert.equal(stranger.status,404,'do not reveal other customer request');
   const invalid=await send(owner.token,'W/"1"');
@@ -113,11 +125,26 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
    SELECT count(*)::text n FROM domain_outbox_events
    WHERE subject_id=$1 AND topic='service_request.completed'`,[request])).rows[0]?.n,'1');
 
+  assert.equal((await review(foreign.token)).status,404,'foreign request remains hidden');
+  assert.equal((await review(owner.token,{target:'organization',rating:6})).status,400);
+  assert.equal((await review(owner.token,{target:'professional',rating:5})).status,409);
+  const submitted=await review(owner.token);
+  assert.equal(submitted.status,201);
+  assert.match(submitted.headers.get('cache-control')??'',/no-store/);
+  assert.match(submitted.headers.get('x-robots-tag')??'',/noindex/);
+  const receipt=await submitted.json() as {id:string;target:string;status:string};
+  assert.deepEqual(receipt,{id:receipt.id,target:'organization',status:'submitted'});
+  const saved=await db.query('SELECT author_person_id,organization_id,rating,status::text FROM reviews WHERE id=$1',[receipt.id]);
+  assert.deepEqual(saved.rows,[{author_person_id:ownerPerson,organization_id:org,rating:5,status:'SUBMITTED'}]);
+  assert.equal((await review(owner.token)).status,409,'duplicate review denied');
   await db.query('UPDATE sessions SET revoked_at=now() WHERE token_hash=$1',[owner.hash]);
+  assert.equal((await review(owner.token)).status,401,'revoked bearer cannot review');
   const revoked=await send(owner.token,'"2"');
   assert.equal(revoked.status,401,'revoked bearer denied before request lookup');
  }finally{
   await app?.close();
+  if(reviewFlag===undefined)delete process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP;
+  else process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP=reviewFlag;
   if(previous===undefined)delete process.env.ACCOUNT_SESSION_HMAC_KEY;
   else process.env.ACCOUNT_SESSION_HMAC_KEY=previous;
   await db.query('ROLLBACK').catch(()=>{});
