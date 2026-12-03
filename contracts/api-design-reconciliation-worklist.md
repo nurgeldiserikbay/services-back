@@ -102,3 +102,14 @@ For each entry, record an approved disposition (equivalent, intentional divergen
 | Account OTP verification | `src/modules/identity/account-login-private.controller.ts`: POST /auth/private/account/verify, 200, private access key, challenge_id UUID, EMAIL/SMS, six-digit code, optional paired terms/privacy versions; response session_token and expires_in_seconds is server-only. | Intentional candidate boundary divergence; never expose token to browser. Confirm design OTP and consent semantics before approval. |
 
 These three candidates are source-verified, not approved replacements. No feature flags or baseline counts changed. Historical test paths are identified, not newly executed in this review.
+
+### Additional source-verified candidates — 2026-12-03
+
+| Design operation | Runtime boundary observed | Remaining decision |
+|---|---|---|
+| GET /me/requests | GET /account/requests in account-customer-requests.controller.ts; bearer only, cursor, ownRequests, invalid cursor 400, private no-store/noindex. | Confirm whether design includes seller or guest inventory; no implicit equivalence. |
+| POST /service-offers | POST /me/professional-profiles/{id}/offers and POST /me/organizations/{id}/offers; bearer and Idempotency-Key, independent PROFESSIONAL_OFFER_CREATION and ORGANIZATION_OFFER_CREATION flags with SERVICES_ENABLE_ prefix, draft-only service commands. | Approve ownership-specific paths and compare input/receipt schemas. |
+| PATCH /service-offers/{id} | PATCH under both ownership-specific offer paths; bearer and If-Match, independent PROFESSIONAL_OFFER_EDITING and ORGANIZATION_OFFER_EDITING flags with SERVICES_ENABLE_ prefix. | Compare editable fields, conflict and version semantics; verify role restrictions. |
+| POST /me/professional-profiles/{id}/lifecycle | POST /me/professional-profiles/{id}/publish; bearer, If-Match, body, SERVICES_ENABLE_PROFILE_PUBLISH flag. | Publish is only a subset candidate; other lifecycle transitions cannot be marked implemented by this route. |
+
+All three controllers are registered in AccountBearerSessionModule. Their offer inventory, moderation-status, intake, publish/resume, pause/archive, profile preview and appeals routes remain explicit runtime-only contract-review entries; they must not be silently merged into the old generic lifecycle contract. Source: src/modules/identity/account-{customer-requests,professional-profiles,organization-offers}.controller.ts and account-bearer-session.module.ts. No tests executed or production flags changed in this documentation review.
