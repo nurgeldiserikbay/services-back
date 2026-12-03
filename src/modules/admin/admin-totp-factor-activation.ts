@@ -1,7 +1,7 @@
 import type {PoolClient} from 'pg';
 import {openAdminTotpSecret} from './admin-totp-secret.js';
 import {verifyAdminTotp} from './admin-totp.js';
-import {consumeAdminTotpCounter} from './admin-totp-replay.js';
+import {consumeAdminTotpEnrollmentCounter} from './admin-totp-replay.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const VERSION=/^[A-Za-z0-9_-]{1,64}$/;
@@ -54,7 +54,7 @@ export async function activateAdminTotpFactor(
  if(counter===null)return false;
  // Consume the enrollment proof before activation. The caller MUST commit
  // both changes together; otherwise the same OTP could issue a session.
- if(!await consumeAdminTotpCounter(db,staffId,counter))return false;
+ if(!await consumeAdminTotpEnrollmentCounter(db,staffId,counter))return false;
  const updated=await db.query<{staff_id:string}>(`
   UPDATE platform_admin_totp_factors
   SET activated_at=to_timestamp($2::double precision/1000)
