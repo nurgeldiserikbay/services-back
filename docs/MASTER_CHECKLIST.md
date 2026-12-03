@@ -768,6 +768,9 @@
 ### 2026-12-03 — admin token and live grant acceptance (30/117 → 33/117)
 - Three distinct existing checklist entries promoted on exact green backend SHA `3ddefd5ef49bccadf16044ca80f22dd7ed8bfa85`; two domain entries overlap by design. No new tests or production changes. Actual MFA login and full factor lifecycle remain open.
 
+### 2026-12-03 — revocation acceptance (33/117 → 35/117)
+- Exact backend SHA `ea2bc31408aae5c6f74648bb528d5df49315fe0e` green CI proves privileged revocation and factor removal invalidation. Role policy test currently omits two appeal operations from its exhaustive matrix; do not close role requirement until matrix expanded. Full factor lifecycle and platform-wide audit scope remain open.
+
 ## Acceptance items
 
 ### Architecture & infrastructure
@@ -852,7 +855,7 @@
 - [ ] Owner/admin/operator/auditor roles — Prepared; verification pending
 - [x] Separate admin token domain — Verified 2026-12-03: independent admin hash domain, canonical token validation, tampering and invalid key rejection in test/admin-session-token.test.ts and source integrity gate; [Backend CI #47069939792](https://github.com/nurgeldiserikbay/services-back/actions/runs/47069939792).
 - [x] TOTP MFA and replay defense — Verified 2026-12-03 for backend cryptographic verification, durable failed-attempt accounting, lockout, atomic replay counter consumption/session issuance, replay denial and transaction rollback; test/admin-totp-session-flow.test.ts and test/admin-totp-login-attempt.test.ts, privileged MFA schema/transaction and PostgreSQL MFA/session gates passed in [Backend CI #46950343418](https://github.com/nurgeldiserikbay/services-back/actions/runs/46950343418) at `9d282c249653762ddf758a17d5a3d64c4018626b`. Actual browser MFA login and trusted ingress remain separate open gates.
-- [ ] TOTP disable/delete invalidates sessions — Prepared; verification pending
+- [x] TOTP disable/delete invalidates sessions — Verified 2026-12-03: test/admin-session-db.test.ts proves disable and delete deny existing bearer even with live session/grant; test/admin-totp-factor-revocation.test.ts proves atomic factor disable and all-session revocation, rollback on failed writes/audit; [Backend CI #47071620991](https://github.com/nurgeldiserikbay/services-back/actions/runs/47071620991). Browser factor management remains separate.
 - [x] DB-authoritative session grants — Verified 2026-12-03: test/admin-session-resolver-db.test.ts proves exact live grant, foreign scope rejection, grant removal, changed role, suspension, factor and session revocation with migrated PostgreSQL; [Backend CI #47069939792](https://github.com/nurgeldiserikbay/services-back/actions/runs/47069939792).
 - [ ] Moderation and authorization — Pending verification
 - [ ] Security audit trail — Pending verification
@@ -877,7 +880,7 @@
 
 - [x] Separate admin token HMAC domain — Verified 2026-12-03: test/admin-session-token.test.ts proves account/admin domain separation and malformed hash/token/secret denial; source integrity and proof regression gate passed in [Backend CI #47069939792](https://github.com/nurgeldiserikbay/services-back/actions/runs/47069939792). Same evidence as Admin domain requirement; no independent test claimed.
 - [ ] TOTP factor lifecycle — Prepared; verification pending
-- [ ] Revocation checks — Prepared; verification pending
+- [x] Revocation checks — Verified 2026-12-03 for privileged session boundary: test/admin-session-db.test.ts and test/admin-session-resolver-db.test.ts verify revoked bearer, disabled staff/factor, suspended user, deleted grant, expiry and stale MFA denial; [Backend CI #47071620991](https://github.com/nurgeldiserikbay/services-back/actions/runs/47071620991). Broader account/guest security remains covered by separate requirements.
 - [ ] PII log sanitization — Prepared; verification pending
 - [ ] SQL injection and IDOR tests — Pending verification
 - [ ] XSS CSRF CORS CSP verification — Pending verification
