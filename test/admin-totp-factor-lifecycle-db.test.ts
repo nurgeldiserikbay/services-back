@@ -53,7 +53,7 @@ test('real PostgreSQL owner factor revocation invalidates every target session a
  const ownerUser=randomUUID(),owner=randomUUID(),targetUser=randomUUID(),target=randomUUID();
  const scope='offer:'+randomUUID();
  try{
-  for(const [user,staff,role,grant] of [[ownerUser,owner,'owner','platform.admin.security'],[targetUser,target,'operator',scope]]){
+  for(const [user,staff,role,grant] of [[ownerUser,owner,'owner','admin_security:'+target],[targetUser,target,'operator',scope]]){
    await pool.query('INSERT INTO users(id) VALUES($1)',[user]);
    await pool.query('INSERT INTO platform_admin_staff(id,user_id,role) VALUES($1,$2,$3)',[staff,user,role]);
    await pool.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[randomUUID(),staff,grant]);
