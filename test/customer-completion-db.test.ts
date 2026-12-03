@@ -118,3 +118,27 @@ test('guest request cannot use registered-customer completion without scoped gue
   assert.equal((await db.query('SELECT id FROM service_experiences WHERE request_id=$1',[f.request])).rowCount,0);
  },{guest:true});
 });
+
+test('confirmed customer can submit one verified organization review; other authors and targets are denied',async()=>{
+ const {submitCustomerReview,CustomerReviewRejected}=await import('../src/modules/requests/submit-customer-review.js');
+ await withFixture(async(db,f)=>{
+  const body={target:'organization',rating:5,comment:' Verified service '};
+  const denied=(reason:string)=>(e:unknown)=>e instanceof CustomerReviewRejected&&e.reason===reason;
+  await assert.rejects(submitCustomerReview(db,f.customer,f.request,body),denied('not_found'));
+  await confirmCustomerRequestCompletion(db,f.request,f.customer,1);
+  await assert.rejects(submitCustomerReview(db,randomUUID(),f.request,body),denied('not_found'));
+  await assert.rejects(submitCustomerReview(db,f.customer,f.request,{...body,target:'professional'}),denied('conflict'));
+  for(const invalid of [{...body,rating:0},{...body,rating:6},{...body,rating:1.5},{...body,organizationId:randomUUID()},{...body,comment:'x'.repeat(3001)}]){
+   await assert.rejects(submitCustomerReview(db,f.customer,f.request,invalid),denied('invalid_input'));
+  }
+  const receipt=await submitCustomerReview(db,f.customer,f.request,body);
+  assert.equal(receipt.status,'submitted');
+  assert.equal(receipt.target,'organization');
+  const saved=await db.query(`SELECT author_person_id,organization_id,professional_id,rating,comment,
+   verified_experience_snapshot,status::text FROM reviews WHERE id=$1`,[receipt.id]);
+  assert.deepEqual(saved.rows,[{author_person_id:f.customer,organization_id:f.seller,professional_id:null,
+   rating:5,comment:'Verified service',verified_experience_snapshot:true,status:'SUBMITTED'}]);
+  await assert.rejects(submitCustomerReview(db,f.customer,f.request,{...body,rating:1}),denied('conflict'));
+  assert.equal((await db.query('SELECT id FROM reviews WHERE experience_id=(SELECT id FROM service_experiences WHERE request_id=$1)',[f.request])).rowCount,1);
+ });
+});
