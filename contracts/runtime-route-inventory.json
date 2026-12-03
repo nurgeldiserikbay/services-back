@@ -35,6 +35,7 @@
     "PATCH /me/professional-profiles/{id}/offers/{offerId}",
     "POST /account/requests",
     "POST /account/requests/{id}/complete",
+    "POST /account/requests/{id}/reviews",
     "POST /admin/moderation/cases/{id}/decision",
     "POST /admin/moderation/cases/{id}/offer-advance",
     "POST /admin/moderation/cases/{id}/offer-decision",
