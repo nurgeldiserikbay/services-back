@@ -36,7 +36,10 @@ test('real PostgreSQL factor provisioning, activation and enrollment replay deni
   })!;
   assert.equal(await activateAdminTotpInTransaction(pool,{staffId:staff,authenticatedAt:now-1000},wrongCode,resolver,now),false);
   assert.equal(await loadActiveAdminTotpFactor(pool,staff,resolver),null);
+  const failed=await pool.query('SELECT failed_attempts FROM platform_admin_mfa_attempts WHERE staff_id=$1',[staff]);
+  assert.equal(failed.rows[0]?.failed_attempts,1,'pending enrollment failure persists');
   assert.equal(await activateAdminTotpInTransaction(pool,{staffId:staff,authenticatedAt:now-1000},code,resolver,now),true);
+  assert.equal((await pool.query('SELECT staff_id FROM platform_admin_mfa_attempts WHERE staff_id=$1',[staff])).rowCount,0,'successful activation clears failure budget');
   const loaded=await loadActiveAdminTotpFactor(pool,staff,resolver);
   assert.deepEqual(loaded,secret);loaded?.fill(0);
   assert.equal(await consumeAdminTotpCounter(pool,staff,counter),false,'enrollment counter cannot be reused');
@@ -47,7 +50,7 @@ test('real PostgreSQL factor provisioning, activation and enrollment replay deni
   assert.equal(await consumeAdminTotpCounter(pool,staff,counter+1),false,'disabled factor denies login replay advancement');
   assert.equal(await consumeAdminTotpEnrollmentCounter(pool,staff,counter+1),false,'disabled factor denies enrollment replay advancement');
   const audit=await pool.query('SELECT action,actor_staff_id,target_staff_id FROM platform_admin_security_events WHERE target_staff_id=$1 ORDER BY action',[staff]);
-  assert.deepEqual(audit.rows,[{action:'totp_activation_failed',actor_staff_id:staff,target_staff_id:staff},{action:'totp_activation_failed',actor_staff_id:staff,target_staff_id:staff},{action:'totp_factor_activated',actor_staff_id:staff,target_staff_id:staff}]);
+  assert.deepEqual(audit.rows,[{action:'totp_activation_failed',actor_staff_id:staff,target_staff_id:staff},{action:'totp_factor_activated',actor_staff_id:staff,target_staff_id:staff}]);
  }finally{
   // Immutable audit fixtures are retained in the disposable CI database.
   secret.fill(0);key.fill(0);await pool.end();
