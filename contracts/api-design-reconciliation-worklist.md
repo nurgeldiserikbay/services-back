@@ -92,3 +92,13 @@ Source: `contracts/api-design-gap-baseline.json`. Static inventory: 65 design, 6
 ## Closure criteria
 
 For each entry, record an approved disposition (equivalent, intentional divergence, missing implementation, deferred), request/response schema, actor/scope, feature flag, error contract and executable evidence. No removal from baseline without updated design and review. Candidate replacements are not approved migrations.
+
+## Source-verified candidate review — 2026-12-03
+
+| Design operation | Runtime contract observed | Remaining decision |
+|---|---|---|
+| Create registered request | `src/modules/identity/account-customer-request-create.controller.ts`: POST /account/requests, 201, bearer, validated Idempotency-Key and guest-request-shaped body, default-off SERVICES_ENABLE_REGISTERED_REQUEST_CREATE_HTTP; delegates createOwnRequest. HTTP/DB test: test/account-customer-request-create-http-db.test.ts. | Compare design DTO, actor semantics and receipt; approve private BFF exposure. |
+| Customer completion | `src/modules/identity/account-customer-completion.controller.ts`: POST /account/requests/{id}/complete, 200, bearer, UUID, strong positive quoted If-Match, exactly empty JSON object; delegates completeOwnRequest. HTTP/DB test: test/account-customer-completion-http-db.test.ts. | Compare design lifecycle, error and version semantics; no equivalence presumed. |
+| Account OTP verification | `src/modules/identity/account-login-private.controller.ts`: POST /auth/private/account/verify, 200, private access key, challenge_id UUID, EMAIL/SMS, six-digit code, optional paired terms/privacy versions; response session_token and expires_in_seconds is server-only. | Intentional candidate boundary divergence; never expose token to browser. Confirm design OTP and consent semantics before approval. |
+
+These three candidates are source-verified, not approved replacements. No feature flags or baseline counts changed. Historical test paths are identified, not newly executed in this review.
