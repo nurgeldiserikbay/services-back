@@ -1,3 +1,4 @@
+import {submitCustomerReview,CustomerReviewRejected,type CustomerReviewReceipt} from '../requests/submit-customer-review.js';
 import {listOwnOrganizationOffers,listOwnOrganizations} from './account-organization-offers.js';
 import {readOwnOrganizationOfferModerationStatus} from './organization-offer-moderation-status.js';
 import {submitOwnOrganizationOfferModeration} from './submit-organization-offer-moderation.js';
@@ -16,7 +17,7 @@ import {revokeCurrentAccountSession} from './session-revocation.js';
 import {resolveActiveUserSession} from './session-proof.js';
 import {readAccountMe,type AccountMe} from './account-me.js';
 import {confirmCustomerRequestCompletion,CustomerCompletionRejected,type CustomerCompletionResult} from '../requests/customer-completion.transaction.js';
-import {ConflictException,NotFoundException,HttpException,HttpStatus} from '@nestjs/common';
+import {BadRequestException,ConflictException,NotFoundException,HttpException,HttpStatus} from '@nestjs/common';
 import {listCustomerRequests,type CustomerRequestPage} from '../requests/customer-request-inventory.repository.js';
 import {createRegisteredCustomerRequestInTransaction,RegisteredRequestRejected,
  type RegisteredRequestReceipt} from '../requests/registered-customer-request.transaction.js';
@@ -95,6 +96,23 @@ export class AccountBearerSessionService{
         if(error instanceof CustomerCompletionRejected){
           if(error.reason==='conflict')throw new ConflictException('Request state changed');
           // Conceal existence of another customer's request (IDOR defense).
+          throw new NotFoundException('Request not found');
+        }
+        throw error;
+      }
+    });
+  }
+
+  async submitOwnReview(token:string,requestId:string,body:unknown):Promise<CustomerReviewReceipt>{
+    const pepper=this.getPepper();
+    return this.db.transaction(async client=>{
+      const actor=await readAccountMe(client,token,pepper);
+      if(!actor)throw new UnauthorizedException('Authentication required');
+      try{return await submitCustomerReview(client,actor.person_id,requestId,body);}
+      catch(error){
+        if(error instanceof CustomerReviewRejected){
+          if(error.reason==='invalid_input')throw new BadRequestException('Invalid review');
+          if(error.reason==='conflict')throw new ConflictException('Review unavailable or already submitted');
           throw new NotFoundException('Request not found');
         }
         throw error;
