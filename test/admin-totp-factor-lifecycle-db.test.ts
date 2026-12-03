@@ -27,6 +27,15 @@ test('real PostgreSQL factor provisioning, activation and enrollment replay deni
   const bytes=Buffer.alloc(8);bytes.writeBigUInt64BE(BigInt(counter));
   const digest=createHmac('sha1',secret).update(bytes).digest();
   const code=String((digest.readUInt32BE(digest[digest.length-1]!&15)&0x7fffffff)%1000000).padStart(6,'0');
+  const wrongCode=Array.from({length:4},(_,i)=>String(i).padStart(6,'0')).find(candidate=>{
+   return ![counter-1,counter,counter+1].some(step=>{
+    const input=Buffer.alloc(8);input.writeBigUInt64BE(BigInt(step));
+    const mac=createHmac('sha1',secret).update(input).digest();
+    return String((mac.readUInt32BE(mac[mac.length-1]!&15)&0x7fffffff)%1000000).padStart(6,'0')===candidate;
+   });
+  })!;
+  assert.equal(await activateAdminTotpInTransaction(pool,{staffId:staff,authenticatedAt:now-1000},wrongCode,resolver,now),false);
+  assert.equal(await loadActiveAdminTotpFactor(pool,staff,resolver),null);
   assert.equal(await activateAdminTotpInTransaction(pool,{staffId:staff,authenticatedAt:now-1000},code,resolver,now),true);
   const loaded=await loadActiveAdminTotpFactor(pool,staff,resolver);
   assert.deepEqual(loaded,secret);loaded?.fill(0);
@@ -37,12 +46,11 @@ test('real PostgreSQL factor provisioning, activation and enrollment replay deni
   assert.equal(await loadActiveAdminTotpFactor(pool,staff,resolver),null);
   assert.equal(await consumeAdminTotpCounter(pool,staff,counter+1),false,'disabled factor denies login replay advancement');
   assert.equal(await consumeAdminTotpEnrollmentCounter(pool,staff,counter+1),false,'disabled factor denies enrollment replay advancement');
+  const audit=await pool.query('SELECT action,actor_staff_id,target_staff_id FROM platform_admin_security_events WHERE target_staff_id=$1 ORDER BY action',[staff]);
+  assert.deepEqual(audit.rows,[{action:'totp_activation_failed',actor_staff_id:staff,target_staff_id:staff},{action:'totp_activation_failed',actor_staff_id:staff,target_staff_id:staff},{action:'totp_factor_activated',actor_staff_id:staff,target_staff_id:staff}]);
  }finally{
-  try{
-   await pool.query('DELETE FROM platform_admin_grants WHERE staff_id=$1',[staff]);
-   await pool.query('DELETE FROM platform_admin_staff WHERE id=$1',[staff]);
-   await pool.query('DELETE FROM users WHERE id=$1',[user]);
-  }finally{secret.fill(0);key.fill(0);await pool.end();}
+  // Immutable audit fixtures are retained in the disposable CI database.
+  secret.fill(0);key.fill(0);await pool.end();
  }
 });
 
