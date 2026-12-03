@@ -2,6 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac,randomBytes,randomUUID} from 'node:crypto';
 import {Pool} from 'pg';
+import {issueAdminSessionToken} from '../src/modules/admin/admin-session-token.js';
+import {revokeAdminTotpFactorAndSessions} from '../src/modules/admin/admin-totp-factor-revocation.js';
+import {resolvePlatformAdminSession} from '../src/modules/admin/admin-session-resolver.js';
 import {provisionAdminTotpFactor,loadActiveAdminTotpFactor} from '../src/modules/admin/admin-totp-factor-store.js';
 import {activateAdminTotpInTransaction} from '../src/modules/admin/admin-totp-activation-transaction.js';
 import {consumeAdminTotpCounter,consumeAdminTotpEnrollmentCounter} from '../src/modules/admin/admin-totp-replay.js';
@@ -41,4 +44,40 @@ test('real PostgreSQL factor provisioning, activation and enrollment replay deni
    await pool.query('DELETE FROM users WHERE id=$1',[user]);
   }finally{secret.fill(0);key.fill(0);await pool.end();}
  }
+});
+
+/** Immutable security audit fixtures intentionally remain in the disposable CI database. */
+test('real PostgreSQL owner factor revocation invalidates every target session and records audit',async()=>{
+ const pool=new Pool({connectionString:process.env.DATABASE_URL,max:2});
+ const pepper=randomBytes(32),secret=randomBytes(32),key=randomBytes(32);
+ const ownerUser=randomUUID(),owner=randomUUID(),targetUser=randomUUID(),target=randomUUID();
+ const scope='offer:'+randomUUID();
+ try{
+  for(const [user,staff,role,grant] of [[ownerUser,owner,'owner','platform.admin.security'],[targetUser,target,'operator',scope]]){
+   await pool.query('INSERT INTO users(id) VALUES($1)',[user]);
+   await pool.query('INSERT INTO platform_admin_staff(id,user_id,role) VALUES($1,$2,$3)',[staff,user,role]);
+   await pool.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[randomUUID(),staff,grant]);
+   assert.equal(await provisionAdminTotpFactor(pool,staff!,secret,'test-v1',key),true);
+   await pool.query('UPDATE platform_admin_totp_factors SET activated_at=created_at WHERE staff_id=$1',[staff]);
+  }
+  const actor=issueAdminSessionToken(pepper),one=issueAdminSessionToken(pepper),two=issueAdminSessionToken(pepper);
+  const now=Date.now();
+  for(const [staff,hash] of [[owner,actor.tokenHash],[target,one.tokenHash],[target,two.tokenHash]]){
+   await pool.query('INSERT INTO platform_admin_sessions(id,staff_id,token_hash,created_at,mfa_verified_at,expires_at) VALUES($1,$2,$3,$4,$4,$5)',[randomUUID(),staff,hash,new Date(now),new Date(now+600000)]);
+  }
+  assert.ok(await resolvePlatformAdminSession(pool,one.token,pepper,now));
+  assert.ok(await resolvePlatformAdminSession(pool,two.token,pepper,now));
+  assert.equal(await revokeAdminTotpFactorAndSessions(pool,target,one.token,pepper,now),false,'operator cannot revoke');
+  assert.ok(await resolvePlatformAdminSession(pool,one.token,pepper,now));
+  assert.equal(await revokeAdminTotpFactorAndSessions(pool,target,actor.token,pepper,now),true);
+  assert.equal(await resolvePlatformAdminSession(pool,one.token,pepper,now),null);
+  assert.equal(await resolvePlatformAdminSession(pool,two.token,pepper,now),null);
+  assert.ok(await resolvePlatformAdminSession(pool,actor.token,pepper,now));
+  const factor=await pool.query('SELECT disabled_at FROM platform_admin_totp_factors WHERE staff_id=$1',[target]);
+  assert.ok(factor.rows[0]?.disabled_at);
+  const sessions=await pool.query('SELECT revoked_at FROM platform_admin_sessions WHERE staff_id=$1',[target]);
+  assert.equal(sessions.rows.length,2);assert.ok(sessions.rows.every(row=>row.revoked_at));
+  const audit=await pool.query("SELECT actor_staff_id,target_staff_id FROM platform_admin_security_events WHERE target_staff_id=$1 AND action='totp_factor_revoked'",[target]);
+  assert.deepEqual(audit.rows,[{actor_staff_id:owner,target_staff_id:target}]);
+ }finally{pepper.fill(0);secret.fill(0);key.fill(0);await pool.end();}
 });
