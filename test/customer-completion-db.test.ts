@@ -161,3 +161,41 @@ test('verified personal service review targets only the contracting professional
   await assert.rejects(submitCustomerReview(db,f.customer,f.request,{target:'professional',rating:1}),denied('conflict'));
  },{personal:true});
 });
+
+test('rating aggregates only published verified completed experiences and isolates seller kinds',async()=>{
+ const {submitCustomerReview}=await import('../src/modules/requests/submit-customer-review.js');
+ const {readVerifiedReviewRating}=await import('../src/modules/requests/review-rating.repository.js');
+ for(const kind of ['organization','professional'] as const){
+  await withFixture(async(db,f)=>{
+   const other=kind==='organization'?'professional':'organization';
+   const empty={count:0,average:null};
+   assert.deepEqual(await readVerifiedReviewRating(db,kind,f.seller),empty);
+   await confirmCustomerRequestCompletion(db,f.request,f.customer,1);
+   const first=await submitCustomerReview(db,f.customer,f.request,{target:kind,rating:5});
+   assert.deepEqual(await readVerifiedReviewRating(db,kind,f.seller),empty);
+   // A separate genuine completed request for the same seller.
+   const secondRequest=randomUUID();
+   await db.query(`INSERT INTO service_requests(id,offer_id,customer_person_id,source_context,
+    seller_professional_id,seller_organization_id,status,accepted_at)
+    SELECT $1,offer_id,customer_person_id,source_context,seller_professional_id,
+    seller_organization_id,'ACCEPTED',now() FROM service_requests WHERE id=$2`,
+    [secondRequest,f.request]);
+   await confirmCustomerRequestCompletion(db,secondRequest,f.customer,1);
+   const second=await submitCustomerReview(db,f.customer,secondRequest,{target:kind,rating:2});
+   await db.query("UPDATE reviews SET status='PUBLISHED' WHERE id=$1 OR id=$2",[first.id,second.id]);
+   assert.deepEqual(await readVerifiedReviewRating(db,kind,f.seller),{count:2,average:3.5});
+   assert.deepEqual(await readVerifiedReviewRating(db,other,f.seller),empty);
+   assert.deepEqual(await readVerifiedReviewRating(db,kind,randomUUID()),empty);
+   for(const status of ['UNDER_REVIEW','HIDDEN','REMOVED','SUBMITTED']){
+    await db.query('UPDATE reviews SET status=$2::"ReviewStatus" WHERE id=$1',[second.id,status]);
+    assert.deepEqual(await readVerifiedReviewRating(db,kind,f.seller),{count:1,average:5});
+   }
+   await db.query("UPDATE reviews SET status='PUBLISHED',verified_experience_snapshot=false WHERE id=$1",[second.id]);
+   assert.deepEqual(await readVerifiedReviewRating(db,kind,f.seller),{count:1,average:5});
+   await db.query("UPDATE service_experiences SET status='DISPUTED' WHERE request_id=$1",[f.request]);
+   assert.deepEqual(await readVerifiedReviewRating(db,kind,f.seller),empty);
+   await assert.rejects(readVerifiedReviewRating(db,'invalid',f.seller),/invalid_rating_target/);
+   await assert.rejects(readVerifiedReviewRating(db,kind,'invalid'),/invalid_rating_target/);
+  },{personal:kind==='professional'});
+ }
+});
