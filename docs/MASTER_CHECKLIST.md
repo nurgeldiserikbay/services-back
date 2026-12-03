@@ -4,6 +4,14 @@
 **Status:** living acceptance register; statuses are evidence-based, not a claim that CI is green.
 **Baseline:** 2026-11-15. Previous 85% estimate is historical and **not verified**; do not treat it as a calculated completion percentage.
 
+### 2026-12-03 — corporate offer moderation and release evidence
+- [x] Isolated three-component corporate offer owner HTTP journey, scoped Admin Chrome review/approval, PostgreSQL exact revision and actor evidence, publication and membership denial: [Frontend CI #47059960410 PASS](https://github.com/nurgeldiserikbay/services-front/actions/runs/47059960410), frontend `6ffc088721db8eebf301e9094fd05b76eeb57d88`, backend `9d282c249653762ddf758a17d5a3d64c4018626b`, admin `b8d2d785f46280c477656e324b891a93931f0cad`.
+- [x] Static API gap worklist and eight source-reviewed candidate design routes: [reconciliation worklist](../contracts/api-design-reconciliation-worklist.md). Candidate equivalence is not approved.
+- [ ] Actual Admin login issuance and TOTP browser journey; seeded session is not login acceptance.
+- [ ] Personal offer cross-component journey and corporate public discovery.
+- [ ] API design approval, operational staging, security and production rollout.
+- Strict acceptance remains last recorded **29/117** until the top-level acceptance register is formally reassessed. Informal progress estimates must not substitute for accepted scope. No production flags changed.
+
 ### 2026-11-29 — account registration and local demo evidence
 - [x] Private Nest/PostgreSQL signup with isolated OTP delivery and explicit current consent versions, stale consent and replay denial: [Frontend PR #268](https://github.com/nurgeldiserikbay/services-front/pull/268), [CI PASS](https://github.com/nurgeldiserikbay/services-front/actions/runs/46238077099).
 - [x] Signup consent UI and BFF merged: [PR #269](https://github.com/nurgeldiserikbay/services-front/pull/269), [CI PASS](https://github.com/nurgeldiserikbay/services-front/actions/runs/46238365135).
