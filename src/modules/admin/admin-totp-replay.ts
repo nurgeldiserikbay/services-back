@@ -13,6 +13,20 @@ export async function consumeAdminTotpCounter(
  staffId:unknown,
  counter:unknown,
 ):Promise<boolean>{
+ return consumeCounter(db,staffId,counter,false);
+}
+
+/** Enrollment only: caller must hold the pending factor row lock and activate
+ * the same factor in the same transaction. Never use for session issuance. */
+export async function consumeAdminTotpEnrollmentCounter(
+ db:Pick<PoolClient,'query'>,staffId:unknown,counter:unknown,
+):Promise<boolean>{
+ return consumeCounter(db,staffId,counter,true);
+}
+
+async function consumeCounter(
+ db:Pick<PoolClient,'query'>,staffId:unknown,counter:unknown,enrollment:boolean,
+):Promise<boolean>{
  if(!db||typeof db.query!=='function'||
     typeof staffId!=='string'||!UUID.test(staffId)||
     typeof counter!=='number'||!Number.isSafeInteger(counter)||counter<0)
@@ -30,7 +44,7 @@ export async function consumeAdminTotpCounter(
                 WHERE g.staff_id=staff.id)
     AND EXISTS (SELECT 1 FROM platform_admin_totp_factors factor
                 WHERE factor.staff_id=staff.id
-                  AND factor.activated_at IS NOT NULL
+                  AND ${enrollment?'factor.activated_at IS NULL':'factor.activated_at IS NOT NULL'}
                   AND factor.disabled_at IS NULL)
   ON CONFLICT (staff_id) DO UPDATE
   SET last_consumed_counter=EXCLUDED.last_consumed_counter,
