@@ -1,6 +1,6 @@
 # API design/runtime reconciliation worklist
 
-Source: `contracts/api-design-gap-baseline.json`. Static inventory: 65 design, 69 runtime, 29 shared, 36 design-only, 40 runtime-only. No route is declared equivalent or implemented solely on this basis. Production flags remain unchanged.
+Source: `contracts/api-design-gap-baseline.json`. Static inventory: 65 design, 70 runtime, 29 shared, 36 design-only, 41 runtime-only. No route is declared equivalent or implemented solely on this basis. Production flags remain unchanged.
 
 ## Candidate replacements requiring DTO, authorization and semantic review
 
@@ -65,6 +65,7 @@ Source: `contracts/api-design-gap-baseline.json`. Static inventory: 65 design, 6
 - [ ] `PATCH /me/professional-profiles/{id}/offers/{offerId}`
 - [ ] `POST /account/requests`
 - [ ] `POST /account/requests/{id}/complete`
+- [ ] `POST /account/requests/{id}/reviews`
 - [ ] `POST /admin/moderation/cases/{id}/decision`
 - [ ] `POST /admin/moderation/cases/{id}/offer-advance`
 - [ ] `POST /admin/moderation/cases/{id}/offer-decision`
@@ -119,3 +120,9 @@ All three controllers are registered in AccountBearerSessionModule. Their offer 
 Design POST /auth/challenges maps only provisionally to POST /auth/private/account/challenges (201), registered in AccountLoginPrivateModule via AccountOtpDispatchPrivateController. The runtime requires both SERVICES_ENABLE_ACCOUNT_OTP_DISPATCH_HTTP and SERVICES_ENABLE_ACCOUNT_LOGIN_HTTP, a private ACCOUNT_LOGIN_BFF_KEY checked in constant time, and a trusted ingress-attested x-services-network-proof (maximum 160 characters). Body keys are exactly channel, contact, locale, purpose; channel EMAIL/SMS, locale kk/ru, purpose SIGN_IN/SIGN_UP. Response contains only challenge_id and expires_in_seconds; no OTP, destination, provider reference or network digest. Ingress TLS and network-proof attestation remain deployment gates; no provider is registered by default according to controller documentation. Sources: src/modules/identity/account-otp-dispatch-private.controller.ts, account-login-private-auth.ts, account-login-private.module.ts.
 
 All eight initial candidate design routes now have controller-source evidence. This is not eight approved equivalences: lifecycle remains partial and full DTO, actor, error and design-semantic review remains open. No tests were run or production flags changed in this review.
+
+### Registered customer review candidate — 2026-12-03
+
+Design `POST /experiences/{id}/reviews` is only a partial candidate for runtime `POST /account/requests/{id}/reviews` (201). The runtime uses a request UUID, not an experience UUID, requires a live account bearer and default-off SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP, and derives the author and contracting seller from the completed request and confirmed experience. Input is exactly target (professional or organization), integer rating 1–5, and optional comment up to 3000 characters; receipt is id, target, status=submitted. Invalid input is 400, missing/foreign request is 404, invalid state/target or duplicate is 409, invalid/revoked session is 401. No arbitrary seller or author ID is accepted.
+
+Evidence at backend 12cc41a6c899c65f849cd6d7ef2a894665bb16b7: account-customer-review.controller.ts, account-bearer-session.service.ts, submit-customer-review.ts; test/account-customer-completion-http-db.test.ts and test/customer-completion-db.test.ts cover default-off, owner/foreign/revoked bearer, duplicate, target isolation and published verified rating eligibility. Backend CI #47165187375 passed. Rating and public review repositories exist; repository presence alone does not establish public HTTP or frontend availability. Remaining: moderation publication and appeals, performer/location and guest policy, public HTTP wiring and visibility, BFF/browser acceptance, design DTO approval. No equivalence or acceptance checkbox is promoted and no flags are enabled.
