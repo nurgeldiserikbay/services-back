@@ -771,6 +771,9 @@
 ### 2026-12-03 — revocation acceptance (33/117 → 35/117)
 - Exact backend SHA `ea2bc31408aae5c6f74648bb528d5df49315fe0e` green CI proves privileged revocation and factor removal invalidation. Role policy test currently omits two appeal operations from its exhaustive matrix; do not close role requirement until matrix expanded. Full factor lifecycle and platform-wide audit scope remain open.
 
+### 2026-12-03 — backend role policy acceptance (35/117 → 36/117)
+- Complete four-role, ten-operation matrix verified by exact green CI; one top-level requirement promoted. No production flags changed.
+
 ## Acceptance items
 
 ### Architecture & infrastructure
@@ -852,7 +855,7 @@
 
 ### Admin
 
-- [ ] Owner/admin/operator/auditor roles — Prepared; verification pending
+- [x] Owner/admin/operator/auditor roles — Verified 2026-12-03 for backend authorization policy: all four roles × all ten operations, including appeal assignment and decision, compile-time operation exhaustiveness, exact scoped grants, expired session and MFA denial; test/admin-authorization-policy.test.ts at `cd77d0a5b76dd58f9abd39ed2b98d4039dafe675`, [Backend CI #47076284471 PASS](https://github.com/nurgeldiserikbay/services-back/actions/runs/47076284471), including typecheck, role CHECK constraints and full unit/integration suite. Role management UI and unexposed operations remain separate release gates.
 - [x] Separate admin token domain — Verified 2026-12-03: independent admin hash domain, canonical token validation, tampering and invalid key rejection in test/admin-session-token.test.ts and source integrity gate; [Backend CI #47069939792](https://github.com/nurgeldiserikbay/services-back/actions/runs/47069939792).
 - [x] TOTP MFA and replay defense — Verified 2026-12-03 for backend cryptographic verification, durable failed-attempt accounting, lockout, atomic replay counter consumption/session issuance, replay denial and transaction rollback; test/admin-totp-session-flow.test.ts and test/admin-totp-login-attempt.test.ts, privileged MFA schema/transaction and PostgreSQL MFA/session gates passed in [Backend CI #46950343418](https://github.com/nurgeldiserikbay/services-back/actions/runs/46950343418) at `9d282c249653762ddf758a17d5a3d64c4018626b`. Actual browser MFA login and trusted ingress remain separate open gates.
 - [x] TOTP disable/delete invalidates sessions — Verified 2026-12-03: test/admin-session-db.test.ts proves disable and delete deny existing bearer even with live session/grant; test/admin-totp-factor-revocation.test.ts proves atomic factor disable and all-session revocation, rollback on failed writes/audit; [Backend CI #47071620991](https://github.com/nurgeldiserikbay/services-back/actions/runs/47071620991). Browser factor management remains separate.
