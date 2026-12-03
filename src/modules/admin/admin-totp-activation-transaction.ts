@@ -1,7 +1,7 @@
 import type {Pool,PoolClient} from 'pg';
 import {recordAdminMfaSecurityEvent} from './admin-mfa-security-audit.js';
 import {activateAdminTotpFactor} from './admin-totp-factor-activation.js';
-import {isAdminMfaLocked,recordAdminMfaFailure} from './admin-mfa-attempts.js';
+import {isAdminMfaLocked,recordAdminEnrollmentFailure} from './admin-mfa-attempts.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -62,7 +62,7 @@ export async function activateAdminTotpInTransaction(
   if(!activated){
    // Invalid enrollment proofs count toward the same durable lockout as
    // login attempts. Commit the failure, not the activation.
-   const failure=await recordAdminMfaFailure(client,staffId,now);
+   const failure=await recordAdminEnrollmentFailure(client,staffId,now);
    if(failure)await recordAdminMfaSecurityEvent(client,staffId,'totp_activation_failed');
    commitAttempted=true;
    await client.query('COMMIT');
