@@ -16,10 +16,10 @@ const code=String((digest.readUInt32BE(offset)&0x7fffffff)%1000000).padStart(6,'
 const envelope=sealAdminTotpSecret(secret,staffId,key);
 const primary={staffId,authenticatedAt:now-1000};
 
-function fixture(locked=false){
+function fixture(locked=false,auditFails=false){
  const events:string[]=[];
  const client={
-  query:async(sql:string)=>{
+  query:async(sql:string,params?:unknown[])=>{
    if(sql.startsWith('SET LOCAL ')){
     assert.ok(["SET LOCAL lock_timeout = '3s'","SET LOCAL statement_timeout = '8s'"].includes(sql));
     events.push(sql.includes('lock_timeout')?'lock-timeout':'statement-timeout');
@@ -49,6 +49,11 @@ function fixture(locked=false){
    if(sql.includes('DELETE FROM platform_admin_mfa_attempts')){
     events.push('reset');return {rows:[]};
    }
+   if(sql.includes('INSERT INTO platform_admin_security_events')){
+    events.push(String(params?.[1]));
+    if(auditFails)throw Error('audit unavailable');
+    return {rows:[{id:randomUUID()}]};
+   }
    throw Error('unexpected query');
   },
   release:()=>events.push('release'),
@@ -62,7 +67,7 @@ test('valid enrollment proof commits replay watermark, activation and reset',asy
   f.pool,primary,code,async()=>key,now,
  ),true);
  assert.deepEqual(f.events,[
-  'BEGIN','lock-timeout','statement-timeout','serialize','lockout','factor','consume','activate','reset','COMMIT','release',
+  'BEGIN','lock-timeout','statement-timeout','serialize','lockout','factor','consume','activate','reset','totp_factor_activated','COMMIT','release',
  ]);
 });
 test('bad enrollment code commits a failure without activating',async()=>{
@@ -71,7 +76,7 @@ test('bad enrollment code commits a failure without activating',async()=>{
   f.pool,primary,code==='999999'?'000000':'999999',async()=>key,now,
  ),false);
  assert.deepEqual(f.events,[
-  'BEGIN','lock-timeout','statement-timeout','serialize','lockout','factor','failure','COMMIT','release',
+  'BEGIN','lock-timeout','statement-timeout','serialize','lockout','factor','failure','totp_activation_failed','COMMIT','release',
  ]);
 });
 test('locked enrollment is rejected before reading factor',async()=>{
@@ -117,6 +122,7 @@ test('failed enrollment COMMIT discards uncertain connection',async()=>{
    if(sql.includes('platform_admin_totp_replay'))return {rows:[{last_consumed_counter:String(now/30000)}]};
    if(sql.includes('UPDATE platform_admin_totp_factors'))return {rows:[{staff_id:staffId}]};
    if(sql.includes('DELETE FROM platform_admin_mfa_attempts'))return {rows:[]};
+   if(sql.includes('INSERT INTO platform_admin_security_events'))return {rows:[{id:randomUUID()}]};
    throw Error('unexpected SQL');
   },
   release:(broken?:boolean)=>events.push('release:'+String(broken)),
@@ -231,4 +237,13 @@ test('invalid enrollment connection is discarded before issuing BEGIN',async()=>
   /admin_totp_activation_connection_unavailable/,
  );
  assert.deepEqual(events,['release:true']);
+});
+
+test('enrollment audit outage rolls back both activation and failure accounting',async()=>{
+ for(const inputCode of [code,code==='999999'?'000000':'999999']){
+  const f=fixture(false,true);
+  await assert.rejects(activateAdminTotpInTransaction(f.pool,primary,inputCode,async()=>key,now),/audit unavailable/);
+  assert.deepEqual(f.events.slice(-2),['ROLLBACK','release']);
+  assert.ok(!f.events.includes('COMMIT'));
+ }
 });
