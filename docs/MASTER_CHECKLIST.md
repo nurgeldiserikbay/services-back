@@ -765,6 +765,9 @@
 ### 2026-12-03 — backend TOTP acceptance reconciliation (29/117 → 30/117)
 - Promote only TOTP MFA and replay defense based on exact green backend CI and reviewed regression scope. Browser MFA login, factor lifecycle and production remain open. Historical counts above are unchanged as snapshots.
 
+### 2026-12-03 — admin token and live grant acceptance (30/117 → 33/117)
+- Three distinct existing checklist entries promoted on exact green backend SHA `3ddefd5ef49bccadf16044ca80f22dd7ed8bfa85`; two domain entries overlap by design. No new tests or production changes. Actual MFA login and full factor lifecycle remain open.
+
 ## Acceptance items
 
 ### Architecture & infrastructure
@@ -847,10 +850,10 @@
 ### Admin
 
 - [ ] Owner/admin/operator/auditor roles — Prepared; verification pending
-- [ ] Separate admin token domain — Prepared; verification pending
+- [x] Separate admin token domain — Verified 2026-12-03: independent admin hash domain, canonical token validation, tampering and invalid key rejection in test/admin-session-token.test.ts and source integrity gate; [Backend CI #47069939792](https://github.com/nurgeldiserikbay/services-back/actions/runs/47069939792).
 - [x] TOTP MFA and replay defense — Verified 2026-12-03 for backend cryptographic verification, durable failed-attempt accounting, lockout, atomic replay counter consumption/session issuance, replay denial and transaction rollback; test/admin-totp-session-flow.test.ts and test/admin-totp-login-attempt.test.ts, privileged MFA schema/transaction and PostgreSQL MFA/session gates passed in [Backend CI #46950343418](https://github.com/nurgeldiserikbay/services-back/actions/runs/46950343418) at `9d282c249653762ddf758a17d5a3d64c4018626b`. Actual browser MFA login and trusted ingress remain separate open gates.
 - [ ] TOTP disable/delete invalidates sessions — Prepared; verification pending
-- [ ] DB-authoritative session grants — Prepared; verification pending
+- [x] DB-authoritative session grants — Verified 2026-12-03: test/admin-session-resolver-db.test.ts proves exact live grant, foreign scope rejection, grant removal, changed role, suspension, factor and session revocation with migrated PostgreSQL; [Backend CI #47069939792](https://github.com/nurgeldiserikbay/services-back/actions/runs/47069939792).
 - [ ] Moderation and authorization — Pending verification
 - [ ] Security audit trail — Pending verification
 - [x] HTTP security headers — Verified 2026-11-24 at exact services-admin/main `096746df55453ecfa205c53a05566b5c95946f5c`, [Admin foundation CI #45335695147 PASS](https://github.com/nurgeldiserikbay/services-admin/actions/runs/45335695147). Admin `.github/workflows/ci.yml` starts built production Next.js and checks actual HTTP HEAD/GET liveness responses for `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `X-Robots-Tag: noindex`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and CSP `frame-ancestors`, as well as private moderation denial/no-store/noindex under default-off and enabled-without-session variants. Unit config tests pin additional same-origin and restrictive header policies. This accepts repository/CI production-server header behavior, **not** reverse-proxy/CDN deployed header retention, a full CSP audit, real privileged admin UI acceptance or production security signoff.
@@ -872,7 +875,7 @@
 
 ### Security & data
 
-- [ ] Separate admin token HMAC domain — Prepared; verification pending
+- [x] Separate admin token HMAC domain — Verified 2026-12-03: test/admin-session-token.test.ts proves account/admin domain separation and malformed hash/token/secret denial; source integrity and proof regression gate passed in [Backend CI #47069939792](https://github.com/nurgeldiserikbay/services-back/actions/runs/47069939792). Same evidence as Admin domain requirement; no independent test claimed.
 - [ ] TOTP factor lifecycle — Prepared; verification pending
 - [ ] Revocation checks — Prepared; verification pending
 - [ ] PII log sanitization — Prepared; verification pending
