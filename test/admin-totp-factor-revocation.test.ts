@@ -26,8 +26,9 @@ function fixture(mode:'active'|'already-disabled'|'revoke-fails'|'audit-fails'|'
    }
    if(sql.includes('FROM platform_admin_sessions session')){
     events.push('authorize');
-    assert.deepEqual(params?.slice(1),[now,300000]);
+    assert.deepEqual(params?.slice(1),[now,300000,staffId]);
     assert.ok(sql.includes('JOIN platform_admin_grants security_grant'));
+    assert.ok(sql.includes("security_grant.scope=('admin_security:' || $4::uuid::text)"));
     assert.match(sql,/session\.created_at<=to_timestamp/);
     assert.match(sql,/session\.created_at<=session\.mfa_verified_at/);
     assert.match(sql,/actor_factor\.activated_at<=session\.mfa_verified_at/);
