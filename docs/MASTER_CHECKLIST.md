@@ -774,6 +774,9 @@
 ### 2026-12-03 — backend role policy acceptance (35/117 → 36/117)
 - Complete four-role, ten-operation matrix verified by exact green CI; one top-level requirement promoted. No production flags changed.
 
+### 2026-12-03 — PostgreSQL TOTP lifecycle acceptance (36/117 → 37/117)
+- Enrollment regression exposed a pending/active replay predicate conflict; corrected with separate enrollment-only consumption in the same transaction. Revocation regression exposed an impossible grant literal; corrected with exact target-scoped `admin_security:<staff UUID>` grant, retaining database constraints. Both PostgreSQL journeys passed exact backend CI #47104452439. No production flags changed.
+
 ## Acceptance items
 
 ### Architecture & infrastructure
@@ -882,7 +885,7 @@
 ### Security & data
 
 - [x] Separate admin token HMAC domain — Verified 2026-12-03: test/admin-session-token.test.ts proves account/admin domain separation and malformed hash/token/secret denial; source integrity and proof regression gate passed in [Backend CI #47069939792](https://github.com/nurgeldiserikbay/services-back/actions/runs/47069939792). Same evidence as Admin domain requirement; no independent test claimed.
-- [ ] TOTP factor lifecycle — Prepared; verification pending
+- [x] TOTP factor lifecycle — Verified 2026-12-03 for backend provision, pending-factor activation, encrypted secret loading, enrollment replay watermark, active/disabled factor boundaries, owner-only target-scoped revocation, all target session invalidation and immutable audit, including denied out-of-scope and removed grants; real PostgreSQL `test/admin-totp-factor-lifecycle-db.test.ts` at `653cca2a89799f085e92a7f0bda559019b4883eb`, [CI #47104452439 PASS](https://github.com/nurgeldiserikbay/services-back/actions/runs/47104452439). Grant format `admin_security:<target staff UUID>` replaces the previously unsatisfiable `platform.admin.security` literal; deployment provisioning, recovery/re-enrollment policy, key rotation operations and browser MFA remain separate open release gates.
 - [x] Revocation checks — Verified 2026-12-03 for privileged session boundary: test/admin-session-db.test.ts and test/admin-session-resolver-db.test.ts verify revoked bearer, disabled staff/factor, suspended user, deleted grant, expiry and stale MFA denial; [Backend CI #47071620991](https://github.com/nurgeldiserikbay/services-back/actions/runs/47071620991). Broader account/guest security remains covered by separate requirements.
 - [ ] PII log sanitization — Prepared; verification pending
 - [ ] SQL injection and IDOR tests — Pending verification
