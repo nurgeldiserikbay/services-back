@@ -6,7 +6,7 @@ const STAFF_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0
 
 /**
  * Privileged server-only security operation. Authorization is checked against
- * a live, recently MFA-verified owner session with a security grant in SQL.
+ * a live, recently MFA-verified owner session with an explicit target-specific admin_security:<staff UUID> grant in SQL.
  * The caller must keep the raw bearer secret and never expose this operation
  * directly as an unauthenticated HTTP endpoint.
  * Disabling the factor and revoking every active privileged session are atomic.
@@ -56,7 +56,7 @@ export async function revokeAdminTotpFactorAndSessions(
    JOIN users usr ON usr.id=actor.user_id
    JOIN platform_admin_grants security_grant
      ON security_grant.staff_id=actor.id
-    AND security_grant.scope='platform.admin.security'
+    AND security_grant.scope=('admin_security:' || $4::uuid::text)
    WHERE session.token_hash=$1 AND session.revoked_at IS NULL
      AND session.created_at<=to_timestamp($2::double precision/1000)
      AND session.created_at<=session.mfa_verified_at
@@ -74,7 +74,7 @@ export async function revokeAdminTotpFactorAndSessions(
      AND actor.disabled_at IS NULL AND usr.status='ACTIVE'
      AND actor.role='owner'
    FOR SHARE OF session,actor,security_grant
-  `,[actorHash,now,RECENT_MFA_MS]);
+  `,[actorHash,now,RECENT_MFA_MS,staffId]);
   if(!authority||!Array.isArray(authority.rows)||authority.rows.length>1)
    throw new Error('admin_totp_revocation_authority_unavailable');
   if(authority.rows.length!==1){
