@@ -1,7 +1,7 @@
 import type {Pool,PoolClient} from 'pg';
 import {openAdminTotpSecret} from './admin-totp-secret.js';
 import {verifyAdminTotp} from './admin-totp.js';
-import {consumeAdminTotpCounter} from './admin-totp-replay.js';
+import {consumeAdminTotpEnrollmentCounter} from './admin-totp-replay.js';
 import {isAdminMfaLocked,recordAdminMfaFailure} from './admin-mfa-attempts.js';
 import {recordAdminMfaSecurityEvent} from './admin-mfa-security-audit.js';
 
@@ -74,7 +74,7 @@ export async function activateProvisionedAdminTotp(
    await recordAdminMfaSecurityEvent(client,staffId,'totp_activation_failed');
    await client.query('COMMIT');began=false;return false;
   }
-  if(!await consumeAdminTotpCounter(client,staffId,counter)){
+  if(!await consumeAdminTotpEnrollmentCounter(client,staffId,counter)){
    // Replayed enrollment codes are rejected and charged to the same
    // persistent failure budget as invalid codes. Rolling back here would
    // allow unlimited repeated attempts without triggering lockout.
