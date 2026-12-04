@@ -1,6 +1,6 @@
 # API design/runtime reconciliation worklist
 
-Source: `contracts/api-design-gap-baseline.json`. Static inventory: 65 design, 71 runtime, 29 shared, 36 design-only, 42 runtime-only. No route is declared equivalent or implemented solely on this basis. Production flags remain unchanged.
+Source: `contracts/api-design-gap-baseline.json`. Static inventory: 65 design, 72 runtime, 29 shared, 36 design-only, 43 runtime-only. No route is declared equivalent or implemented solely on this basis. Production flags remain unchanged.
 
 ## Candidate replacements requiring DTO, authorization and semantic review
 
@@ -68,6 +68,7 @@ Source: `contracts/api-design-gap-baseline.json`. Static inventory: 65 design, 7
 - [ ] `POST /account/requests/{id}/complete`
 - [ ] `POST /account/requests/{id}/reviews`
 - [ ] `POST /admin/moderation/cases/{id}/decision`
+- [ ] `POST /admin/moderation/reviews/{id}/decision`
 - [ ] `POST /admin/moderation/cases/{id}/offer-advance`
 - [ ] `POST /admin/moderation/cases/{id}/offer-decision`
 - [ ] `POST /admin/session/logout`
@@ -131,3 +132,7 @@ Evidence at backend 12cc41a6c899c65f849cd6d7ef2a894665bb16b7: account-customer-r
 ### Public review read candidate — 2026-12-04
 
 Default-off GET /sellers/{kind}/{id}/reviews (SERVICES_ENABLE_PUBLIC_REVIEWS_HTTP) returns {items} with at most 20 published verified reviews for an eligible public seller, no author or experience identifiers, no-store. Unknown or nonpublic seller returns 404. Existing profile DTOs unchanged. Static inventory updated; design approval, HTTP/browser acceptance and moderation remain open. CI pending.
+
+### Private review moderation candidate — 2026-12-04
+
+POST /admin/moderation/reviews/{id}/decision remains default-off (SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP), private bearer/MFA/exact review scope, JSON only, browser Origin denied. Body action and expected_state; returns id and status. Start, publish and hide only; removal and appeals deferred. Transaction and append-only audit migration prepared, CI and HTTP/BFF acceptance pending. No production approval.
