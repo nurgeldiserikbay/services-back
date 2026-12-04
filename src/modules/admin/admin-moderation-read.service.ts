@@ -20,6 +20,26 @@ const KINDS=new Set(['professional','organization','review','affiliation','offer
 const STATES=new Set(['triage','in_review','decision','appeal','closed']);
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+
+type AdminReviewRow={id:string;status:string;rating:number;comment:string|null;target:string;created_at:Date;role:string};
+export type AdminReviewSummary=Readonly<{id:string;status:string;rating:number;comment:string|null;target:'professional'|'organization';createdAt:string;canModerate:boolean}>;
+export function validateAdminReviewRows(rows:readonly AdminReviewRow[],scopes:ReadonlySet<string>):AdminReviewSummary[]{
+ if(!Array.isArray(rows)||rows.length>20)throw new UnauthorizedException('Authentication required');
+ const seen=new Set<string>();
+ return rows.map(row=>{
+  if(!row||typeof row.id!=='string'||!UUID.test(row.id)||seen.has(row.id.toLowerCase())||!scopes.has('review:'+row.id)||
+   !['SUBMITTED','UNDER_REVIEW','PUBLISHED','HIDDEN'].includes(row.status)||
+   !Number.isInteger(row.rating)||row.rating<1||row.rating>5||
+   !(row.comment===null||typeof row.comment==='string'&&row.comment.length<=3000)||
+   (row.target!=='professional'&&row.target!=='organization')||
+   !(row.created_at instanceof Date)||!Number.isFinite(row.created_at.getTime())||
+   !['owner','admin','operator','auditor'].includes(row.role))throw new UnauthorizedException('Authentication required');
+  seen.add(row.id.toLowerCase());
+  return {id:row.id,status:row.status,rating:row.rating,comment:row.comment,target:row.target,
+   createdAt:row.created_at.toISOString(),canModerate:row.role!=='auditor'&&row.status!=='HIDDEN'};
+ });
+}
+
 /** Validate untrusted database rows before returning any moderation data. */
 export function validateModerationCaseRows(
  rows:readonly CaseRow[],allowedScopes:ReadonlySet<string>,
@@ -166,4 +186,45 @@ export class PlatformModerationReadService{
    throw new UnauthorizedException('Authentication required');
   }
  }
+ /** Bounded queue of explicitly granted review UUIDs, with no author identifiers. */
+ async listReviews(authorization:unknown):Promise<{items:AdminReviewSummary[]}>{
+  if(process.env.SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP!=='enabled')throw new UnauthorizedException('Authentication required');
+  const token=extractAdminBearerToken(authorization);
+  if(!token)throw new UnauthorizedException('Authentication required');
+  try{
+   const pepper=requireSecret(process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY);
+   return await this.db.transaction(async client=>{
+    const now=Date.now();
+    const principal=await resolvePlatformAdminSession(client,token,pepper,now);
+    if(!principal)throw new UnauthorizedException('Authentication required');
+    const scopes=principal.resourceScopes.filter(scope=>scope.startsWith('review:')&&canPerformAdminOperation(principal,'moderation.read',scope,now));
+    if(!scopes.length)throw new UnauthorizedException('Authentication required');
+    const result=await client.query<AdminReviewRow>(`
+     SELECT r.id::text,r.status::text,r.rating,
+      CASE WHEN r.anonymized_at IS NULL THEN r.comment ELSE NULL END AS comment,
+      CASE WHEN r.professional_id IS NOT NULL AND r.organization_id IS NULL THEN 'professional'
+       WHEN r.organization_id IS NOT NULL AND r.professional_id IS NULL THEN 'organization' END AS target,
+      r.created_at,staff.role
+     FROM reviews r
+     JOIN platform_admin_grants g ON g.scope='review:'||r.id::text
+     JOIN platform_admin_staff staff ON staff.id=g.staff_id
+     JOIN platform_admin_sessions sess ON sess.staff_id=staff.id
+     JOIN users u ON u.id=staff.user_id
+     WHERE g.scope=ANY($1::varchar[]) AND staff.user_id=$2::uuid AND sess.token_hash=$3
+      AND staff.disabled_at IS NULL AND staff.role IN ('owner','admin','operator','auditor') AND u.status='ACTIVE'
+      AND sess.revoked_at IS NULL AND sess.expires_at>clock_timestamp()
+      AND sess.mfa_verified_at BETWEEN clock_timestamp()-interval '15 minutes' AND clock_timestamp()
+      AND EXISTS(SELECT 1 FROM platform_admin_totp_factors f WHERE f.staff_id=staff.id
+       AND f.activated_at IS NOT NULL AND f.disabled_at IS NULL AND f.activated_at<=sess.mfa_verified_at)
+      AND r.status IN ('SUBMITTED','UNDER_REVIEW','PUBLISHED','HIDDEN')
+     ORDER BY r.created_at DESC,r.id DESC LIMIT 20
+    `,[scopes,principal.userId,hashAdminSessionToken(token,pepper)]);
+    const completed=Date.now();
+    if(completed<now||principal.sessionExpiresAt<=completed||completed-principal.mfaVerifiedAt>900000)
+     throw new UnauthorizedException('Authentication required');
+    return {items:validateAdminReviewRows(result.rows,new Set(scopes))};
+   });
+  }catch{throw new UnauthorizedException('Authentication required');}
+ }
+
 }

@@ -6,6 +6,7 @@
     "GET /account/requests",
     "GET /admin/moderation/cases",
     "GET /admin/moderation/cases/{id}/offer-detail",
+    "GET /admin/moderation/reviews",
     "GET /auth/sessions",
     "GET /geo/areas",
     "GET /geo/cities",

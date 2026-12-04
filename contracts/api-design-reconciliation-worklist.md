@@ -136,3 +136,7 @@ Default-off GET /sellers/{kind}/{id}/reviews (SERVICES_ENABLE_PUBLIC_REVIEWS_HTT
 ### Private review moderation candidate — 2026-12-04
 
 POST /admin/moderation/reviews/{id}/decision remains default-off (SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP), private bearer/MFA/exact review scope, JSON only, browser Origin denied. Body action and expected_state; returns id and status. Start, publish and hide only; removal and appeals deferred. Transaction and append-only audit migration prepared, CI and HTTP/BFF acceptance pending. No production approval.
+
+### Admin review queue candidate — 2026-12-04
+
+GET /admin/moderation/reviews (SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP, default-off) returns at most 20 explicitly granted reviews, sorted by creation and UUID descending. Dedicated bearer, live MFA and current exact review grant required. Browser Origin denied. Items: id, status, rating, comment (null when anonymized), target, createdAt, canModerate (presentation hint only). No author or experience identifiers. No arbitrary scope query. Runtime-only candidate, not product approval. CI pending.
