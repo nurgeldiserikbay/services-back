@@ -257,6 +257,7 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
   await db.query('RELEASE SAVEPOINT moderation_atomicity');
   assert.equal((await db.query('SELECT status::text FROM reviews WHERE id=$1',[review.id])).rows[0].status,'SUBMITTED');
   assert.equal((await db.query('SELECT id FROM review_moderation_events WHERE review_id=$1',[review.id])).rowCount,0);
+  const priorSummaryFlag=process.env.SERVICES_ENABLE_PLATFORM_REVIEW_REPORT_SUMMARY;
   const priorReasonFlag=process.env.SERVICES_REQUIRE_REVIEW_MODERATION_REASON;
   const priorQueueFlag=process.env.SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP;
   const priorFlag=process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP;
@@ -283,12 +284,17 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
    process.env.SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP='enabled';
    assert.equal((await getQueue({Origin:'https://untrusted.example'})).status,401);
    assert.equal((await getQueue({Authorization:'Bearer invalid'})).status,401);
+   delete process.env.SERVICES_ENABLE_PLATFORM_REVIEW_REPORT_SUMMARY;
    const queue=await getQueue();
    assert.equal(queue.status,200);
    assert.match(queue.headers.get('cache-control')??'',/no-store/);
    const payload=await queue.json() as {items:Array<{createdAt:string;canModerate:boolean}>};
    assert.equal(payload.items.length,1);
    assert.deepEqual(payload.items[0],{id:review.id,status:'SUBMITTED',rating:4,comment:null,target:'organization',createdAt:payload.items[0].createdAt,canModerate:true});
+   process.env.SERVICES_ENABLE_PLATFORM_REVIEW_REPORT_SUMMARY='enabled';
+   const emptySummary=await getQueue();
+   assert.equal(emptySummary.status,200);
+   assert.deepEqual(await emptySummary.json(),{items:[{...payload.items[0],reportCounts:[]}]});
    await db.query("UPDATE platform_admin_staff SET role='auditor' WHERE id=$1",[staff]);
    const auditorQueue=await getQueue();
    assert.equal(auditorQueue.status,200);
@@ -322,6 +328,27 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
    assert.equal(published.status,200);
    assert.deepEqual(await published.json(),{id:review.id,status:'PUBLISHED'});
    assert.deepEqual(await readVerifiedReviewRating(db,'organization',f.seller),{count:1,average:4});
+   const {submitReviewReport}=await import('../src/modules/requests/submit-review-report.js');
+   const reporters=[randomUUID(),randomUUID(),randomUUID()];
+   for(const person of reporters){
+    const userId=randomUUID();
+    await db.query('INSERT INTO users(id) VALUES($1)',[userId]);
+    await db.query('INSERT INTO persons(id,user_id) VALUES($1,$2)',[person,userId]);
+   }
+   await submitReviewReport(db,reporters[0]!,review.id,{reason_code:'SPAM'});
+   await submitReviewReport(db,reporters[1]!,review.id,{reason_code:'SPAM'});
+   await submitReviewReport(db,reporters[2]!,review.id,{reason_code:'ABUSE'});
+   const summary=await getQueue();
+   assert.equal(summary.status,200);
+   const summaryText=await summary.text();
+   assert.deepEqual(JSON.parse(summaryText),{items:[{...payload.items[0],status:'PUBLISHED',reportCounts:[{reasonCode:'ABUSE',count:1},{reasonCode:'SPAM',count:2}]}]});
+   for(const reporter of reporters)assert.ok(!summaryText.includes(reporter));
+   assert.deepEqual(await readVerifiedReviewRating(db,'organization',f.seller),{count:1,average:4});
+   delete process.env.SERVICES_ENABLE_PLATFORM_REVIEW_REPORT_SUMMARY;
+   const legacy=await getQueue();
+   assert.equal(legacy.status,200);
+   assert.deepEqual(await legacy.json(),{items:[{...payload.items[0],status:'PUBLISHED'}]});
+   process.env.SERVICES_ENABLE_PLATFORM_REVIEW_REPORT_SUMMARY='enabled';
    await db.query('DELETE FROM platform_admin_grants WHERE id=$1',[grant]);
    assert.equal((await post('HIDE','PUBLISHED',{},'SPAM')).status,401);
    await db.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[grant,staff,'review:'+review.id]);
@@ -334,6 +361,8 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
    assert.equal((await post('HIDE','PUBLISHED',{},'SPAM')).status,409);
   }finally{
    await app.close();
+   if(priorSummaryFlag===undefined)delete process.env.SERVICES_ENABLE_PLATFORM_REVIEW_REPORT_SUMMARY;
+   else process.env.SERVICES_ENABLE_PLATFORM_REVIEW_REPORT_SUMMARY=priorSummaryFlag;
    if(priorReasonFlag===undefined)delete process.env.SERVICES_REQUIRE_REVIEW_MODERATION_REASON;
    else process.env.SERVICES_REQUIRE_REVIEW_MODERATION_REASON=priorReasonFlag;
    if(priorQueueFlag===undefined)delete process.env.SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP;
