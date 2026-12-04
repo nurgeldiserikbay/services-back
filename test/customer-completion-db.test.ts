@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import {PlatformModerationReadController} from '../src/modules/admin/admin-moderation-read.controller.js';
+import {PlatformModerationReadService} from '../src/modules/admin/admin-moderation-read.service.js';
 import {test} from 'node:test';
 import {Module} from '@nestjs/common';
 import {NestFactory} from '@nestjs/core';
@@ -255,10 +257,11 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
   await db.query('RELEASE SAVEPOINT moderation_atomicity');
   assert.equal((await db.query('SELECT status::text FROM reviews WHERE id=$1',[review.id])).rows[0].status,'SUBMITTED');
   assert.equal((await db.query('SELECT id FROM review_moderation_events WHERE review_id=$1',[review.id])).rowCount,0);
+  const priorQueueFlag=process.env.SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP;
   const priorFlag=process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP;
   const priorKey=process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY;
-  @Module({controllers:[PlatformProfessionalDecisionController],providers:[
-   PlatformProfessionalDecisionService,
+  @Module({controllers:[PlatformProfessionalDecisionController,PlatformModerationReadController],providers:[
+   PlatformProfessionalDecisionService,PlatformModerationReadService,
    {provide:DatabasePool,useValue:{transaction:async<T>(work:(client:Client)=>Promise<T>)=>work(db)}},
   ]})
   class IsolatedReviewModerationModule{}
@@ -272,6 +275,27 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
     body:JSON.stringify({action,expected_state}),redirect:'manual',
    });
    process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY=pepper.toString('base64');
+   const queueUrl=(await app.getUrl())+'/v1/admin/moderation/reviews';
+   const getQueue=(headers:Record<string,string>={})=>fetch(queueUrl,{headers:{Authorization:'Bearer '+token.token,...headers},redirect:'manual'});
+   delete process.env.SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP;
+   assert.equal((await getQueue()).status,401);
+   process.env.SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP='enabled';
+   assert.equal((await getQueue({Origin:'https://untrusted.example'})).status,401);
+   assert.equal((await getQueue({Authorization:'Bearer invalid'})).status,401);
+   const queue=await getQueue();
+   assert.equal(queue.status,200);
+   assert.match(queue.headers.get('cache-control')??'',/no-store/);
+   const payload=await queue.json();
+   assert.equal(payload.items.length,1);
+   assert.deepEqual(payload.items[0],{id:review.id,status:'SUBMITTED',rating:4,comment:null,target:'organization',createdAt:payload.items[0].createdAt,canModerate:true});
+   await db.query("UPDATE platform_admin_staff SET role='auditor' WHERE id=$1",[staff]);
+   const auditorQueue=await getQueue();
+   assert.equal(auditorQueue.status,200);
+   assert.equal((await auditorQueue.json()).items[0].canModerate,false);
+   await db.query("UPDATE platform_admin_staff SET role='operator' WHERE id=$1",[staff]);
+   await db.query('DELETE FROM platform_admin_grants WHERE id=$1',[grant]);
+   assert.equal((await getQueue()).status,401);
+   await db.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[grant,staff,'review:'+review.id]);
    delete process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP;
    assert.equal((await post('START_REVIEW','SUBMITTED')).status,401);
    process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP='enabled';
@@ -303,6 +327,8 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
    assert.equal((await post('HIDE','PUBLISHED')).status,409);
   }finally{
    await app.close();
+   if(priorQueueFlag===undefined)delete process.env.SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP;
+   else process.env.SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP=priorQueueFlag;
    if(priorFlag===undefined)delete process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP;
    else process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP=priorFlag;
    if(priorKey===undefined)delete process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY;
