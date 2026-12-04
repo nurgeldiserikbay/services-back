@@ -1,4 +1,4 @@
-import {ConflictException,UnauthorizedException} from '@nestjs/common';
+import {BadRequestException,ConflictException,UnauthorizedException} from '@nestjs/common';
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {resolvePlatformAdminSession} from './admin-session-resolver.js';
@@ -12,6 +12,7 @@ type State=ReviewModerationCommand['expectedState'];
  * Removal is deliberately not enabled in this first slice. */
 export async function moderateReview(db:Pick<PoolClient,'query'>,bearer:unknown,pepper:Buffer,id:unknown,body:unknown){
  const cmd=parseReviewModerationCommand(id,body);
+ if(process.env.SERVICES_REQUIRE_REVIEW_MODERATION_REASON==='enabled'&&(cmd.action==='HIDE'||cmd.action==='PUBLISH')&&!cmd.reasonCode)throw new BadRequestException('Review moderation reason required');
  const scope='review:'+cmd.reviewId;
  const now=Date.now();
  const principal=await resolvePlatformAdminSession(db,bearer,pepper,now);
@@ -57,6 +58,6 @@ export async function moderateReview(db:Pick<PoolClient,'query'>,bearer:unknown,
  }
  const changed=await db.query('UPDATE reviews SET status=$2::"ReviewStatus" WHERE id=$1::uuid AND status=$3::"ReviewStatus"',[cmd.reviewId,next,cmd.expectedState]);
  if(changed.rowCount!==1)throw new ConflictException('Review moderation state conflict');
- await db.query('INSERT INTO review_moderation_events(id,review_id,actor_staff_id,from_state,to_state) VALUES($1::uuid,$2::uuid,$3::uuid,$4::"ReviewStatus",$5::"ReviewStatus")',[randomUUID(),cmd.reviewId,staffId,cmd.expectedState,next]);
+ await db.query('INSERT INTO review_moderation_events(id,review_id,actor_staff_id,from_state,to_state,reason_code) VALUES($1::uuid,$2::uuid,$3::uuid,$4::"ReviewStatus",$5::"ReviewStatus",$6)',[randomUUID(),cmd.reviewId,staffId,cmd.expectedState,next,cmd.reasonCode??null]);
  return {id:cmd.reviewId,status:next};
 }

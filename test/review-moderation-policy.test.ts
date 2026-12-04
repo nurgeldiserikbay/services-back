@@ -25,3 +25,9 @@ test('review moderation command rejects extra fields and malformed payloads',()=
   assert.throws(()=>parseReviewModerationCommand(id,body),BadRequestException);
  assert.throws(()=>parseReviewModerationCommand('bad',{action:'PUBLISH',expected_state:'UNDER_REVIEW'}),BadRequestException);
 });
+
+test('review moderation reasons are action-specific and reject arbitrary strings',()=>{
+ for(const reason_code of ['PERSONAL_DATA','ABUSE','SPAM','UNVERIFIED_EXPERIENCE','IRRELEVANT_CONTENT'])assert.equal(parseReviewModerationCommand(id,{action:'HIDE',expected_state:'PUBLISHED',reason_code}).reasonCode,reason_code);
+ assert.equal(parseReviewModerationCommand(id,{action:'PUBLISH',expected_state:'UNDER_REVIEW',reason_code:'POLICY_COMPLIANT'}).reasonCode,'POLICY_COMPLIANT');
+ for(const [action,reason_code] of [['HIDE','POLICY_COMPLIANT'],['PUBLISH','SPAM'],['START_REVIEW','SPAM'],['REMOVE','ABUSE'],['HIDE',null],['HIDE','arbitrary']])assert.throws(()=>parseReviewModerationCommand(id,{action,expected_state:'PUBLISHED',reason_code}),BadRequestException);
+});
