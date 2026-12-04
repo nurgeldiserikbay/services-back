@@ -391,3 +391,34 @@ test('concurrent review decisions serialize and write one audit event',async()=>
   }finally{await Promise.allSettled(clients.map(c=>c.end()));}
  });
 });
+
+
+test('public rating includes all eligible reviews beyond the bounded recent list',async()=>{
+ const {submitCustomerReview}=await import('../src/modules/requests/submit-customer-review.js');
+ const {readPublicSellerReviewSummary}=await import('../src/modules/catalog/public-seller-reviews.repository.js');
+ const {readVerifiedReviewRating}=await import('../src/modules/requests/review-rating.repository.js');
+ await withFixture(async(db,f)=>{
+  const reviews:string[]=[];
+  for(let i=0;i<21;i++){
+   const request=i===0?f.request:randomUUID();
+   if(i!==0)await db.query(`INSERT INTO service_requests(id,offer_id,customer_person_id,source_context,
+    seller_professional_id,seller_organization_id,status,accepted_at)
+    SELECT $1,offer_id,customer_person_id,source_context,seller_professional_id,
+    seller_organization_id,'ACCEPTED',now() FROM service_requests WHERE id=$2`,[request,f.request]);
+   await confirmCustomerRequestCompletion(db,request,f.customer,1);
+   const review=await submitCustomerReview(db,f.customer,request,{target:'organization',rating:i===0?1:5});
+   reviews.push(review.id);
+   await db.query("UPDATE reviews SET status='PUBLISHED',created_at=now()+$2::int*interval '1 second' WHERE id=$1",[review.id,i]);
+  }
+  const summary=await readPublicSellerReviewSummary(db,'organization',f.seller);
+  assert.equal(summary.items.length,20);
+  assert.ok(summary.items.every(item=>item.rating===5));
+  assert.ok(!summary.items.some(item=>item.id===reviews[0]));
+  assert.deepEqual(summary.rating,{count:21,average:4.81});
+  assert.deepEqual(summary.rating,await readVerifiedReviewRating(db,'organization',f.seller));
+  await db.query("UPDATE reviews SET status='HIDDEN' WHERE id=$1",[reviews[0]]);
+  const hidden=await readPublicSellerReviewSummary(db,'organization',f.seller);
+  assert.deepEqual(hidden.rating,{count:20,average:5});
+  assert.deepEqual(hidden.items,summary.items);
+ });
+});
