@@ -14,7 +14,7 @@ export class PlatformModerationReadController{
  @Header('X-Content-Type-Options','nosniff')
  listReviews(@Headers('authorization') bearer:unknown,@Headers('origin') origin:unknown,@Headers('sec-fetch-site') fetchSite:unknown){
   if(origin!==undefined&&origin!==null||fetchSite!==undefined&&fetchSite!==null&&fetchSite!=='none')throw new UnauthorizedException('Authentication required');
-  return this.service.offerDetail(bearer,id);
+  return this.service.listReviews(bearer);
  }
  @Get('cases/:id/offer-detail')
  @Header('Cache-Control','private, no-store, max-age=0')
