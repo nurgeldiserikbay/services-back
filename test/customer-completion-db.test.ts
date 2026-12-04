@@ -257,6 +257,7 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
   await db.query('RELEASE SAVEPOINT moderation_atomicity');
   assert.equal((await db.query('SELECT status::text FROM reviews WHERE id=$1',[review.id])).rows[0].status,'SUBMITTED');
   assert.equal((await db.query('SELECT id FROM review_moderation_events WHERE review_id=$1',[review.id])).rowCount,0);
+  const priorReasonFlag=process.env.SERVICES_REQUIRE_REVIEW_MODERATION_REASON;
   const priorQueueFlag=process.env.SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP;
   const priorFlag=process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP;
   const priorKey=process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY;
@@ -270,9 +271,9 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
    app.setGlobalPrefix('v1');
    await app.listen(0,'127.0.0.1');
    const url=(await app.getUrl())+'/v1/admin/moderation/reviews/'+review.id+'/decision';
-   const post=(action:string,expected_state:string,headers:Record<string,string>={})=>fetch(url,{
+   const post=(action:string,expected_state:string,headers:Record<string,string>={},reason_code?:string)=>fetch(url,{
     method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token.token,...headers},
-    body:JSON.stringify({action,expected_state}),redirect:'manual',
+    body:JSON.stringify({action,expected_state,...(reason_code===undefined?{}:{reason_code})}),redirect:'manual',
    });
    process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY=pepper.toString('base64');
    const queueUrl=(await app.getUrl())+'/v1/admin/moderation/reviews';
@@ -313,20 +314,28 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
    await db.query('UPDATE reviews SET verified_experience_snapshot=false WHERE id=$1',[review.id]);
    assert.equal((await post('PUBLISH','UNDER_REVIEW')).status,409);
    await db.query('UPDATE reviews SET verified_experience_snapshot=true WHERE id=$1',[review.id]);
-   const published=await post('PUBLISH','UNDER_REVIEW');
+   process.env.SERVICES_REQUIRE_REVIEW_MODERATION_REASON='enabled';
+   assert.equal((await post('PUBLISH','UNDER_REVIEW')).status,400);
+   assert.equal((await post('PUBLISH','UNDER_REVIEW',{},'SPAM')).status,400);
+   assert.equal((await db.query('SELECT id FROM review_moderation_events WHERE review_id=$1',[review.id])).rowCount,1);
+   const published=await post('PUBLISH','UNDER_REVIEW',{},'POLICY_COMPLIANT');
    assert.equal(published.status,200);
    assert.deepEqual(await published.json(),{id:review.id,status:'PUBLISHED'});
    assert.deepEqual(await readVerifiedReviewRating(db,'organization',f.seller),{count:1,average:4});
    await db.query('DELETE FROM platform_admin_grants WHERE id=$1',[grant]);
-   assert.equal((await post('HIDE','PUBLISHED')).status,401);
+   assert.equal((await post('HIDE','PUBLISHED',{},'SPAM')).status,401);
    await db.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[grant,staff,'review:'+review.id]);
-   const hidden=await post('HIDE','PUBLISHED');
+   assert.equal((await post('HIDE','PUBLISHED')).status,400);
+   assert.equal((await post('HIDE','PUBLISHED',{},'POLICY_COMPLIANT')).status,400);
+   const hidden=await post('HIDE','PUBLISHED',{},'SPAM');
    assert.equal(hidden.status,200);
    assert.deepEqual(await hidden.json(),{id:review.id,status:'HIDDEN'});
    assert.equal((await post('REMOVE','HIDDEN')).status,409);
-   assert.equal((await post('HIDE','PUBLISHED')).status,409);
+   assert.equal((await post('HIDE','PUBLISHED',{},'SPAM')).status,409);
   }finally{
    await app.close();
+   if(priorReasonFlag===undefined)delete process.env.SERVICES_REQUIRE_REVIEW_MODERATION_REASON;
+   else process.env.SERVICES_REQUIRE_REVIEW_MODERATION_REASON=priorReasonFlag;
    if(priorQueueFlag===undefined)delete process.env.SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP;
    else process.env.SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP=priorQueueFlag;
    if(priorFlag===undefined)delete process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP;
@@ -335,8 +344,15 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
    else process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY=priorKey;
   }
   assert.deepEqual(await readVerifiedReviewRating(db,'organization',f.seller),{count:0,average:null});
-  const evidence=await db.query('SELECT actor_staff_id,from_state::text,to_state::text FROM review_moderation_events WHERE review_id=$1',[review.id]);
+  const evidence=await db.query('SELECT actor_staff_id,from_state::text,to_state::text,reason_code FROM review_moderation_events WHERE review_id=$1',[review.id]);
   assert.equal(evidence.rows.length,3);
+  assert.equal(evidence.rows.find(row=>row.to_state==='UNDER_REVIEW')?.reason_code,null);
+  assert.equal(evidence.rows.find(row=>row.to_state==='PUBLISHED')?.reason_code,'POLICY_COMPLIANT');
+  assert.equal(evidence.rows.find(row=>row.to_state==='HIDDEN')?.reason_code,'SPAM');
+  await db.query('SAVEPOINT invalid_reason');
+  await assert.rejects(db.query(`INSERT INTO review_moderation_events(id,review_id,actor_staff_id,from_state,to_state,reason_code) VALUES($1,$2,$3,'PUBLISHED','HIDDEN','POLICY_COMPLIANT')`,[randomUUID(),review.id,staff]),/review_moderation_reason_code/);
+  await db.query('ROLLBACK TO SAVEPOINT invalid_reason');
+  await db.query('RELEASE SAVEPOINT invalid_reason');
   for(const [from_state,to_state] of [['SUBMITTED','UNDER_REVIEW'],['UNDER_REVIEW','PUBLISHED'],['PUBLISHED','HIDDEN']])
    assert.ok(evidence.rows.some(row=>row.actor_staff_id===staff&&row.from_state===from_state&&row.to_state===to_state));
   for(const sql of ['UPDATE review_moderation_events SET occurred_at=now() WHERE review_id=$1','DELETE FROM review_moderation_events WHERE review_id=$1']){
