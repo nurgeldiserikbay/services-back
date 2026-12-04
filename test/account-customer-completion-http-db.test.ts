@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import {PublicProfileController} from '../src/modules/catalog/public-profile.controller.js';
+import {PublicProfileRepository} from '../src/modules/catalog/public-profile.repository.js';
 import {AccountCustomerReviewController} from '../src/modules/identity/account-customer-review.controller.js';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -44,6 +46,7 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
  await db.connect();await db.query('BEGIN');
  const previous=process.env.ACCOUNT_SESSION_HMAC_KEY;
  const reviewFlag=process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP;
+ const publicReviewFlag=process.env.SERVICES_ENABLE_PUBLIC_REVIEWS_HTTP;
  const pepper=randomBytes(32);
  process.env.ACCOUNT_SESSION_HMAC_KEY=pepper.toString('base64');
  const owner=issueSessionToken(pepper),foreign=issueSessionToken(pepper);
@@ -80,8 +83,12 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
   const service=new AccountBearerSessionService({
    transaction:async<T>(work:(client:Client)=>Promise<T>)=>work(db),
   } as never);
-  @Module({controllers:[AccountCustomerCompletionController,AccountCustomerReviewController],
-   providers:[{provide:AccountBearerSessionService,useValue:service}]})
+  const profiles=new PublicProfileRepository({
+   transaction:async<T>(work:(client:Client)=>Promise<T>)=>work(db),
+  } as never);
+  @Module({controllers:[AccountCustomerCompletionController,AccountCustomerReviewController,PublicProfileController],
+   providers:[{provide:AccountBearerSessionService,useValue:service},
+    {provide:PublicProfileRepository,useValue:profiles}]})
   class IsolatedCompletionModule{}
   app=await NestFactory.create(IsolatedCompletionModule,{logger:false});
   app.setGlobalPrefix('v1');
@@ -91,6 +98,19 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
    method:'POST',headers:{Authorization:'Bearer '+token,
     'If-Match':match,'Content-Type':'application/json'},body,redirect:'manual',
   });
+
+  const publicReviewUrl=(await app.getUrl())+'/v1/sellers/organization/'+org+'/reviews';
+  delete process.env.SERVICES_ENABLE_PUBLIC_REVIEWS_HTTP;
+  assert.equal((await fetch(publicReviewUrl)).status,404,'public reviews default off');
+  process.env.SERVICES_ENABLE_PUBLIC_REVIEWS_HTTP='enabled';
+  const initial=await fetch(publicReviewUrl);
+  assert.equal(initial.status,200);
+  assert.deepEqual(await initial.json(),{items:[]});
+  assert.match(initial.headers.get('cache-control')??'',/no-store/);
+  assert.equal(initial.headers.get('x-content-type-options'),'nosniff');
+  for(const invalid of ['invalid/'+org,'organization/invalid','professional/'+org,'organization/'+randomUUID()]){
+   assert.equal((await fetch((await app.getUrl())+'/v1/sellers/'+invalid+'/reviews')).status,404);
+  }
 
   const reviewUrl=(await app.getUrl())+'/v1/account/requests/'+request+'/reviews';
   const review=(token:string,body:unknown={target:'organization',rating:5})=>fetch(reviewUrl,{
@@ -137,12 +157,25 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
   const saved=await db.query('SELECT author_person_id,organization_id,rating,status::text FROM reviews WHERE id=$1',[receipt.id]);
   assert.deepEqual(saved.rows,[{author_person_id:ownerPerson,organization_id:org,rating:5,status:'SUBMITTED'}]);
   assert.equal((await review(owner.token)).status,409,'duplicate review denied');
+  assert.deepEqual(await (await fetch(publicReviewUrl)).json(),{items:[]},'submitted is not public');
+  // Fixture-only publication; this is not an implementation of moderation.
+  await db.query("UPDATE reviews SET status='PUBLISHED' WHERE id=$1",[receipt.id]);
+  const published=await fetch(publicReviewUrl);
+  assert.equal(published.status,200);
+  const payload=await published.json() as {items:Array<{id:string;rating:number;comment:string|null;created_at:string}>};
+  assert.equal(payload.items.length,1);
+  assert.ok(Number.isFinite(Date.parse(payload.items[0]!.created_at)));
+  assert.deepEqual(payload,{items:[{id:receipt.id,rating:5,comment:null,created_at:payload.items[0]!.created_at}]});
+  await db.query("UPDATE reviews SET status='HIDDEN' WHERE id=$1",[receipt.id]);
+  assert.deepEqual(await (await fetch(publicReviewUrl)).json(),{items:[]},'hidden review is no longer public');
   await db.query('UPDATE sessions SET revoked_at=now() WHERE token_hash=$1',[owner.hash]);
   assert.equal((await review(owner.token)).status,401,'revoked bearer cannot review');
   const revoked=await send(owner.token,'"2"');
   assert.equal(revoked.status,401,'revoked bearer denied before request lookup');
  }finally{
   await app?.close();
+  if(publicReviewFlag===undefined)delete process.env.SERVICES_ENABLE_PUBLIC_REVIEWS_HTTP;
+  else process.env.SERVICES_ENABLE_PUBLIC_REVIEWS_HTTP=publicReviewFlag;
   if(reviewFlag===undefined)delete process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP;
   else process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP=reviewFlag;
   if(previous===undefined)delete process.env.ACCOUNT_SESSION_HMAC_KEY;
