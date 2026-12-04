@@ -121,6 +121,7 @@
     "GET /me/professional-profiles/{id}/offers/{offerId}/moderation-status",
     "GET /me/professional-profiles/{id}/preview",
     "GET /requests/{id}/schedule-proposals/active",
+    "GET /sellers/{kind}/{id}/reviews",
     "PATCH /me/organizations/{id}/offers/{offerId}",
     "PATCH /me/professional-profiles/{id}/offers/{offerId}",
     "POST /account/requests",
