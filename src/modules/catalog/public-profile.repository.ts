@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {readPublicSellerReviews} from './public-seller-reviews.repository.js';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabasePool } from '../../platform/database/database.pool.js';
 
 export type PublicOffer = {
@@ -32,7 +33,11 @@ type OrganizationRow = {id:string;slug:string;name:string};
  */
 @Injectable()
 export class PublicProfileRepository {
-  constructor(private readonly db: DatabasePool) {}
+  constructor(@Inject(DatabasePool) private readonly db: DatabasePool) {}
+
+  async reviews(kind:string,id:string) {
+    return this.db.transaction(client=>readPublicSellerReviews(client,kind,id));
+  }
 
   async professional(slug: string): Promise<PublicProfessional> {
     const {rows} = await this.db.query<ProfessionalRow>(`

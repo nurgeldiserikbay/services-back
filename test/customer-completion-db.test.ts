@@ -199,3 +199,23 @@ test('rating aggregates only published verified completed experiences and isolat
   },{personal:kind==='professional'});
  }
 });
+
+
+test('public seller reviews expose only published verified reviews and hide inactive targets',async()=>{
+ await withFixture(async(db,f)=>{
+  const {submitCustomerReview}=await import('../src/modules/requests/submit-customer-review.js');
+  const {readPublicSellerReviews}=await import('../src/modules/catalog/public-seller-reviews.repository.js');
+  assert.deepEqual(await readPublicSellerReviews(db,'organization',f.seller),[]);
+  await confirmCustomerRequestCompletion(db,f.request,f.customer,1);
+  const review=await submitCustomerReview(db,f.customer,f.request,{target:'organization',rating:4,comment:'Public comment'});
+  assert.deepEqual(await readPublicSellerReviews(db,'organization',f.seller),[]);
+  await db.query("UPDATE reviews SET status='PUBLISHED' WHERE id=$1",[review.id]);
+  const items=await readPublicSellerReviews(db,'organization',f.seller);
+  assert.equal(items.length,1);
+  assert.deepEqual(items[0],{id:review.id,rating:4,comment:'Public comment',created_at:items[0]!.created_at});
+  await db.query("UPDATE reviews SET status='HIDDEN' WHERE id=$1",[review.id]);
+  assert.deepEqual(await readPublicSellerReviews(db,'organization',f.seller),[]);
+  await assert.rejects(readPublicSellerReviews(db,'professional',f.seller),/Public seller not found/);
+  await assert.rejects(readPublicSellerReviews(db,'organization',randomUUID()),/Public seller not found/);
+ });
+});

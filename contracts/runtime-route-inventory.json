@@ -28,6 +28,7 @@
     "GET /requests/{id}",
     "GET /requests/{id}/schedule-proposals/active",
     "GET /search",
+    "GET /sellers/{kind}/{id}/reviews",
     "GET /service-definitions",
     "GET /service-offers/{id}",
     "PATCH /me/organizations/{id}/offers/{offerId}",
