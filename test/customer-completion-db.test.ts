@@ -285,13 +285,13 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
    const queue=await getQueue();
    assert.equal(queue.status,200);
    assert.match(queue.headers.get('cache-control')??'',/no-store/);
-   const payload=await queue.json();
+   const payload=await queue.json() as {items:Array<{createdAt:string;canModerate:boolean}>};
    assert.equal(payload.items.length,1);
    assert.deepEqual(payload.items[0],{id:review.id,status:'SUBMITTED',rating:4,comment:null,target:'organization',createdAt:payload.items[0].createdAt,canModerate:true});
    await db.query("UPDATE platform_admin_staff SET role='auditor' WHERE id=$1",[staff]);
    const auditorQueue=await getQueue();
    assert.equal(auditorQueue.status,200);
-   assert.equal((await auditorQueue.json()).items[0].canModerate,false);
+   assert.equal((await auditorQueue.json() as {items:Array<{canModerate:boolean}>}).items[0].canModerate,false);
    await db.query("UPDATE platform_admin_staff SET role='operator' WHERE id=$1",[staff]);
    await db.query('DELETE FROM platform_admin_grants WHERE id=$1',[grant]);
    assert.equal((await getQueue()).status,401);
