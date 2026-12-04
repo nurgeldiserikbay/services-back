@@ -140,3 +140,7 @@ POST /admin/moderation/reviews/{id}/decision remains default-off (SERVICES_ENABL
 ### Admin review queue candidate — 2026-12-04
 
 GET /admin/moderation/reviews (SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP, default-off) returns at most 20 explicitly granted reviews, sorted by creation and UUID descending. Dedicated bearer, live MFA and current exact review grant required. Browser Origin denied. Items: id, status, rating, comment (null when anonymized), target, createdAt, canModerate (presentation hint only). No author or experience identifiers. No arbitrary scope query. Runtime-only candidate, not product approval. CI pending.
+
+### 2026-12-04 — owner review eligibility candidate
+
+`GET /account/requests/{id}/review-eligibility` is a runtime-only candidate (74 runtime routes, 45 runtime-only). Default-off under both customer review and eligibility flags. Live registered account bearer, owner-only request lookup, private no-store, response `{target,state}` only. Foreign or missing requests 404; invalid/revoked bearer 401. Read hint does not authorize submission; transaction independently checks experience, seller and uniqueness. Product/design approval pending.
