@@ -348,3 +348,42 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
   assert.equal((await db.query('SELECT id FROM review_moderation_events WHERE review_id=$1',[review.id])).rowCount,3);
  });
 });
+
+
+// Dedicated committed fixtures are required for independent PostgreSQL sessions.
+// Run inside the disposable CI database only; immutable audit rows remain evidence.
+test('concurrent review decisions serialize and write one audit event',async()=>{
+ const {randomBytes}=await import('node:crypto');
+ const {issueAdminSessionToken}=await import('../src/modules/admin/admin-session-token.js');
+ const {moderateReview}=await import('../src/modules/admin/review-moderation.transaction.js');
+ const {submitCustomerReview}=await import('../src/modules/requests/submit-customer-review.js');
+ await withFixture(async(db,f)=>{
+  await confirmCustomerRequestCompletion(db,f.request,f.customer,1);
+  const review=await submitCustomerReview(db,f.customer,f.request,{target:'organization',rating:5});
+  const user=randomUUID(),staff=randomUUID(),pepper=randomBytes(32),token=issueAdminSessionToken(pepper);
+  await db.query('INSERT INTO users(id) VALUES($1)',[user]);
+  await db.query("INSERT INTO platform_admin_staff(id,user_id,role) VALUES($1,$2,'operator')",[staff,user]);
+  await db.query("INSERT INTO platform_admin_sessions(id,staff_id,token_hash,mfa_verified_at,expires_at) VALUES($1,$2,$3,now()-interval '1 minute',now()+interval '1 hour')",[randomUUID(),staff,token.tokenHash]);
+  await db.query("INSERT INTO platform_admin_totp_factors(staff_id,encrypted_secret,key_version,created_at,activated_at) VALUES($1,'integration-test-placeholder-encrypted-envelope','test-v1',now()-interval '4 minutes',now()-interval '3 minutes')",[staff]);
+  await db.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[randomUUID(),staff,'review:'+review.id]);
+  await db.query('COMMIT');
+  const clients=[new Client({connectionString:process.env.DATABASE_URL}),new Client({connectionString:process.env.DATABASE_URL})];
+  try{
+   await Promise.all(clients.map(c=>c.connect()));
+   await Promise.all(clients.map(async c=>{await c.query('BEGIN');await c.query("SET LOCAL statement_timeout='10s'");}));
+   const outcomes=await Promise.allSettled(clients.map(async c=>{
+    try{
+     const result=await moderateReview(c,token.token,pepper,review.id,{action:'START_REVIEW',expected_state:'SUBMITTED'});
+     await c.query('COMMIT');return result;
+    }catch(error){await c.query('ROLLBACK');throw error;}
+   }));
+   const winners=outcomes.filter(x=>x.status==='fulfilled');
+   const losers=outcomes.filter(x=>x.status==='rejected');
+   assert.equal(winners.length,1);assert.equal(losers.length,1);
+   assert.match(String(losers[0]!.reason),/state conflict/);
+   assert.deepEqual(winners[0]!.value,{id:review.id,status:'UNDER_REVIEW'});
+   assert.deepEqual((await db.query('SELECT status::text FROM reviews WHERE id=$1',[review.id])).rows,[{status:'UNDER_REVIEW'}]);
+   assert.deepEqual((await db.query('SELECT from_state::text,to_state::text FROM review_moderation_events WHERE review_id=$1',[review.id])).rows,[{from_state:'SUBMITTED',to_state:'UNDER_REVIEW'}]);
+  }finally{await Promise.allSettled(clients.map(c=>c.end()));}
+ });
+});
