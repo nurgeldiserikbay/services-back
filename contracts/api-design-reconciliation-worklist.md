@@ -144,3 +144,7 @@ GET /admin/moderation/reviews (SERVICES_ENABLE_PLATFORM_REVIEW_QUEUE_HTTP, defau
 ### 2026-12-04 — owner review eligibility candidate
 
 `GET /account/requests/{id}/review-eligibility` is a runtime-only candidate (74 runtime routes, 45 runtime-only). Default-off under both customer review and eligibility flags. Live registered account bearer, owner-only request lookup, private no-store, response `{target,state}` only. Foreign or missing requests 404; invalid/revoked bearer 401. Read hint does not authorize submission; transaction independently checks experience, seller and uniqueness. Product/design approval pending.
+
+### 2026-12-04 — registered review report intake candidate
+
+`POST /account/reviews/{id}/reports` (75 runtime routes, 46 runtime-only). Default-off under public review and report flags; live account bearer; exact `{reason_code}`; only eligible public reviews; one report per person and review. Receipt `{id,status:'submitted'}`; no rating/state change. Abuse quotas, moderation queue integration, retention and product/API approval remain open.
