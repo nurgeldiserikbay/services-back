@@ -1150,6 +1150,7 @@ model ReviewModerationEvent {
  actorStaffId String @map("actor_staff_id") @db.Uuid
  fromState ReviewStatus @map("from_state")
  toState ReviewStatus @map("to_state")
+ reasonCode String? @map("reason_code")
  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
  review Review @relation(fields:[reviewId],references:[id],onDelete:Restrict)
  actor PlatformAdminStaff @relation(fields:[actorStaffId],references:[id],onDelete:Restrict)
