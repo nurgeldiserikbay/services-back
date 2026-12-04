@@ -1,10 +1,10 @@
-import { Controller, Get, Header, Param, NotFoundException } from '@nestjs/common';
+import { Inject, Controller, Get, Header, Param, NotFoundException } from '@nestjs/common';
 import { requirePublicSlug, requirePublicUuid } from './public-profile-contract.js';
 import { PublicProfileRepository } from './public-profile.repository.js';
 
 @Controller()
 export class PublicProfileController {
-  constructor(private readonly profiles: PublicProfileRepository) {}
+  constructor(@Inject(PublicProfileRepository) private readonly profiles: PublicProfileRepository) {}
 
   @Get('sellers/:kind/:id/reviews')
   @Header('Cache-Control','no-store')
