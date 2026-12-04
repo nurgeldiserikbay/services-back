@@ -11,7 +11,9 @@ export class PublicProfileController {
   @Header('X-Content-Type-Options','nosniff')
   async reviews(@Param('kind') kind:string,@Param('id') id:string) {
     if(process.env.SERVICES_ENABLE_PUBLIC_REVIEWS_HTTP!=='enabled')throw new NotFoundException();
-    return {items:await this.profiles.reviews(kind,id)};
+    const summary=await this.profiles.reviews(kind,id);
+    // Preserve the exact legacy DTO unless the aggregate is independently enabled.
+    return process.env.SERVICES_ENABLE_PUBLIC_REVIEW_RATING_HTTP==='enabled'?summary:{items:summary.items};
   }
 
   @Get('professionals/:slug')
