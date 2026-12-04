@@ -4,6 +4,7 @@
   "routes": [
     "DELETE /auth/sessions/{id}",
     "GET /account/requests",
+    "GET /account/requests/{id}/review-eligibility",
     "GET /admin/moderation/cases",
     "GET /admin/moderation/cases/{id}/offer-detail",
     "GET /admin/moderation/reviews",
