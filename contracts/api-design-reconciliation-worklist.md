@@ -1,6 +1,6 @@
 # API design/runtime reconciliation worklist
 
-Source: `contracts/api-design-gap-baseline.json`. Static inventory: 65 design, 70 runtime, 29 shared, 36 design-only, 41 runtime-only. No route is declared equivalent or implemented solely on this basis. Production flags remain unchanged.
+Source: `contracts/api-design-gap-baseline.json`. Static inventory: 65 design, 71 runtime, 29 shared, 36 design-only, 42 runtime-only. No route is declared equivalent or implemented solely on this basis. Production flags remain unchanged.
 
 ## Candidate replacements requiring DTO, authorization and semantic review
 
@@ -61,6 +61,7 @@ Source: `contracts/api-design-gap-baseline.json`. Static inventory: 65 design, 7
 - [ ] `GET /me/professional-profiles/{id}/offers/{offerId}/moderation-status`
 - [ ] `GET /me/professional-profiles/{id}/preview`
 - [ ] `GET /requests/{id}/schedule-proposals/active`
+- [ ] `GET /sellers/{kind}/{id}/reviews`
 - [ ] `PATCH /me/organizations/{id}/offers/{offerId}`
 - [ ] `PATCH /me/professional-profiles/{id}/offers/{offerId}`
 - [ ] `POST /account/requests`
@@ -126,3 +127,7 @@ All eight initial candidate design routes now have controller-source evidence. T
 Design `POST /experiences/{id}/reviews` is only a partial candidate for runtime `POST /account/requests/{id}/reviews` (201). The runtime uses a request UUID, not an experience UUID, requires a live account bearer and default-off SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP, and derives the author and contracting seller from the completed request and confirmed experience. Input is exactly target (professional or organization), integer rating 1–5, and optional comment up to 3000 characters; receipt is id, target, status=submitted. Invalid input is 400, missing/foreign request is 404, invalid state/target or duplicate is 409, invalid/revoked session is 401. No arbitrary seller or author ID is accepted.
 
 Evidence at backend 12cc41a6c899c65f849cd6d7ef2a894665bb16b7: account-customer-review.controller.ts, account-bearer-session.service.ts, submit-customer-review.ts; test/account-customer-completion-http-db.test.ts and test/customer-completion-db.test.ts cover default-off, owner/foreign/revoked bearer, duplicate, target isolation and published verified rating eligibility. Backend CI #47165187375 passed. Rating and public review repositories exist; repository presence alone does not establish public HTTP or frontend availability. Remaining: moderation publication and appeals, performer/location and guest policy, public HTTP wiring and visibility, BFF/browser acceptance, design DTO approval. No equivalence or acceptance checkbox is promoted and no flags are enabled.
+
+### Public review read candidate — 2026-12-04
+
+Default-off GET /sellers/{kind}/{id}/reviews (SERVICES_ENABLE_PUBLIC_REVIEWS_HTTP) returns {items} with at most 20 published verified reviews for an eligible public seller, no author or experience identifiers, no-store. Unknown or nonpublic seller returns 404. Existing profile DTOs unchanged. Static inventory updated; design approval, HTTP/browser acceptance and moderation remain open. CI pending.
