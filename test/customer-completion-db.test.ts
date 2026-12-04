@@ -444,3 +444,39 @@ test('review eligibility is owner-scoped and derives target and duplicate status
   },{personal:target==='professional'});
  }
 });
+
+
+test('concurrent customer review submissions commit exactly one review per experience and seller',async()=>{
+ const {submitCustomerReview,CustomerReviewRejected}=await import('../src/modules/requests/submit-customer-review.js');
+ const {readCustomerReviewEligibility}=await import('../src/modules/requests/customer-review-eligibility.js');
+ for(const target of ['organization','professional'] as const){
+  await withFixture(async(db,f)=>{
+   await confirmCustomerRequestCompletion(db,f.request,f.customer,1);
+   await db.query('DELETE FROM notification_intents WHERE domain_event_id IN (SELECT id FROM domain_outbox_events WHERE subject_id=$1)',[f.request]);
+   await db.query('DELETE FROM domain_outbox_events WHERE subject_id=$1',[f.request]);
+   await db.query('COMMIT');
+   const clients=[new Client({connectionString:process.env.DATABASE_URL}),new Client({connectionString:process.env.DATABASE_URL})];
+   try{
+    await Promise.all(clients.map(c=>c.connect()));
+    await Promise.all(clients.map(async c=>{await c.query('BEGIN');await c.query("SET LOCAL statement_timeout='10s'");}));
+    const results=await Promise.allSettled(clients.map(async(c,i)=>{
+     try{
+      const receipt=await submitCustomerReview(c,f.customer,f.request,{target,rating:i===0?1:5});
+      await c.query('COMMIT');return receipt;
+     }catch(error){await c.query('ROLLBACK');throw error;}
+    }));
+    const winners=results.filter(x=>x.status==='fulfilled'),losers=results.filter(x=>x.status==='rejected');
+    assert.equal(winners.length,1);assert.equal(losers.length,1);
+    assert.ok(losers[0]!.reason instanceof CustomerReviewRejected);
+    assert.equal(losers[0]!.reason.reason,'conflict');
+    const rows=await db.query(`SELECT review.id::text,review.status::text,review.rating FROM reviews review
+     JOIN service_experiences e ON e.id=review.experience_id WHERE e.request_id=$1`,[f.request]);
+    assert.equal(rows.rowCount,1);
+    assert.equal(rows.rows[0].id,winners[0]!.value.id);
+    assert.equal(rows.rows[0].status,'SUBMITTED');
+    assert.ok([1,5].includes(rows.rows[0].rating));
+    assert.deepEqual(await readCustomerReviewEligibility(db,f.customer,f.request),{target,state:'submitted'});
+   }finally{await Promise.allSettled(clients.map(c=>c.end()));}
+  },{personal:target==='professional'});
+ }
+});
