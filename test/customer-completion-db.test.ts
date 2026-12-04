@@ -247,6 +247,14 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
   await assert.rejects(run('START_REVIEW','SUBMITTED'),/Authentication required/);
   await db.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[grant,staff,'review:'+review.id]);
   await assert.rejects(run('PUBLISH','SUBMITTED'),/state conflict/);
+  // A failed outer transaction must roll back state and evidence together.
+  await db.query('SAVEPOINT moderation_atomicity');
+  assert.deepEqual(await run('START_REVIEW','SUBMITTED'),{id:review.id,status:'UNDER_REVIEW'});
+  assert.equal((await db.query('SELECT id FROM review_moderation_events WHERE review_id=$1',[review.id])).rowCount,1);
+  await db.query('ROLLBACK TO SAVEPOINT moderation_atomicity');
+  await db.query('RELEASE SAVEPOINT moderation_atomicity');
+  assert.equal((await db.query('SELECT status::text FROM reviews WHERE id=$1',[review.id])).rows[0].status,'SUBMITTED');
+  assert.equal((await db.query('SELECT id FROM review_moderation_events WHERE review_id=$1',[review.id])).rowCount,0);
   const priorFlag=process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP;
   const priorKey=process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY;
   @Module({controllers:[PlatformProfessionalDecisionController],providers:[
@@ -278,6 +286,21 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
    assert.equal(accepted.headers.get('set-cookie'),null);
    assert.deepEqual(await accepted.json(),{id:review.id,status:'UNDER_REVIEW'});
    assert.equal((await post('START_REVIEW','SUBMITTED')).status,409);
+   await db.query('UPDATE reviews SET verified_experience_snapshot=false WHERE id=$1',[review.id]);
+   assert.equal((await post('PUBLISH','UNDER_REVIEW')).status,409);
+   await db.query('UPDATE reviews SET verified_experience_snapshot=true WHERE id=$1',[review.id]);
+   const published=await post('PUBLISH','UNDER_REVIEW');
+   assert.equal(published.status,200);
+   assert.deepEqual(await published.json(),{id:review.id,status:'PUBLISHED'});
+   assert.deepEqual(await readVerifiedReviewRating(db,'organization',f.seller),{count:1,average:4});
+   await db.query('DELETE FROM platform_admin_grants WHERE id=$1',[grant]);
+   assert.equal((await post('HIDE','PUBLISHED')).status,401);
+   await db.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[grant,staff,'review:'+review.id]);
+   const hidden=await post('HIDE','PUBLISHED');
+   assert.equal(hidden.status,200);
+   assert.deepEqual(await hidden.json(),{id:review.id,status:'HIDDEN'});
+   assert.equal((await post('REMOVE','HIDDEN')).status,409);
+   assert.equal((await post('HIDE','PUBLISHED')).status,409);
   }finally{
    await app.close();
    if(priorFlag===undefined)delete process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP;
@@ -285,17 +308,6 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
    if(priorKey===undefined)delete process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY;
    else process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY=priorKey;
   }
-  await assert.rejects(run('START_REVIEW','SUBMITTED'),/state conflict/);
-  await db.query('UPDATE reviews SET verified_experience_snapshot=false WHERE id=$1',[review.id]);
-  await assert.rejects(run('PUBLISH','UNDER_REVIEW'),/not eligible/);
-  await db.query('UPDATE reviews SET verified_experience_snapshot=true WHERE id=$1',[review.id]);
-  assert.deepEqual(await run('PUBLISH','UNDER_REVIEW'),{id:review.id,status:'PUBLISHED'});
-  assert.deepEqual(await readVerifiedReviewRating(db,'organization',f.seller),{count:1,average:4});
-  await db.query('DELETE FROM platform_admin_grants WHERE id=$1',[grant]);
-  await assert.rejects(run('HIDE','PUBLISHED'),/Authentication required/);
-  await db.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[grant,staff,'review:'+review.id]);
-  assert.deepEqual(await run('HIDE','PUBLISHED'),{id:review.id,status:'HIDDEN'});
-  await assert.rejects(run('REMOVE','HIDDEN'),/separate review/);
   assert.deepEqual(await readVerifiedReviewRating(db,'organization',f.seller),{count:0,average:null});
   const evidence=await db.query('SELECT actor_staff_id,from_state::text,to_state::text FROM review_moderation_events WHERE review_id=$1',[review.id]);
   assert.equal(evidence.rows.length,3);
