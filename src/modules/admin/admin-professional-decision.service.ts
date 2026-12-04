@@ -1,3 +1,4 @@
+import {moderateReview} from './review-moderation.transaction.js';
 import {Inject,Injectable,UnauthorizedException} from '@nestjs/common';
 import {DatabasePool} from '../../platform/database/database.pool.js';
 import {requireSecret} from '../guest-requests/guest-request.security.js';
@@ -28,6 +29,16 @@ export class PlatformProfessionalDecisionService{
   try{pepper=requireSecret(process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY);}
   catch{throw new UnauthorizedException('Authentication required');}
   return this.db.transaction(client=>decideOfferModerationCase(client,token,pepper,caseId,body));
+ }
+ async moderateReview(authorization:unknown,caseId:unknown,body:unknown){
+  if(process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP!=='enabled')
+   throw new UnauthorizedException('Authentication required');
+  const token=extractAdminBearerToken(authorization);
+  if(!token)throw new UnauthorizedException('Authentication required');
+  let pepper:Buffer;
+  try{pepper=requireSecret(process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY);}
+  catch{throw new UnauthorizedException('Authentication required');}
+  return this.db.transaction(client=>moderateReview(client,token,pepper,caseId,body));
  }
  async decide(authorization:unknown,caseId:unknown,body:unknown){
   if(process.env.SERVICES_ENABLE_PLATFORM_MODERATION_DECIDE_HTTP!=='enabled')
