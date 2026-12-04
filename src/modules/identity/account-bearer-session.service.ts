@@ -1,3 +1,4 @@
+import {readCustomerReviewEligibility,type CustomerReviewEligibility} from '../requests/customer-review-eligibility.js';
 import {submitCustomerReview,CustomerReviewRejected,type CustomerReviewReceipt} from '../requests/submit-customer-review.js';
 import {listOwnOrganizationOffers,listOwnOrganizations} from './account-organization-offers.js';
 import {readOwnOrganizationOfferModerationStatus} from './organization-offer-moderation-status.js';
@@ -100,6 +101,16 @@ export class AccountBearerSessionService{
         }
         throw error;
       }
+    });
+  }
+
+  async ownReviewEligibility(token:string,requestId:string):Promise<CustomerReviewEligibility>{
+    const pepper=this.getPepper();
+    return this.db.transaction(async client=>{
+      const actor=await readAccountMe(client,token,pepper);
+      if(!actor)throw new UnauthorizedException('Authentication required');
+      try{return await readCustomerReviewEligibility(client,actor.person_id,requestId);}
+      catch(error){if(error instanceof CustomerReviewRejected)throw new NotFoundException('Request not found');throw error;}
     });
   }
 

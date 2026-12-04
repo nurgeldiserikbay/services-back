@@ -422,3 +422,25 @@ test('public rating includes all eligible reviews beyond the bounded recent list
   assert.deepEqual(hidden.items,summary.items);
  });
 });
+
+
+test('review eligibility is owner-scoped and derives target and duplicate status',async()=>{
+ const {readCustomerReviewEligibility}=await import('../src/modules/requests/customer-review-eligibility.js');
+ const {submitCustomerReview,CustomerReviewRejected}=await import('../src/modules/requests/submit-customer-review.js');
+ for(const target of ['professional','organization'] as const){
+  await withFixture(async(db,f)=>{
+   const denied=(e:unknown)=>e instanceof CustomerReviewRejected&&e.reason==='not_found';
+   await assert.rejects(readCustomerReviewEligibility(db,randomUUID(),f.request),denied);
+   await assert.rejects(readCustomerReviewEligibility(db,f.customer,randomUUID()),denied);
+   assert.deepEqual(await readCustomerReviewEligibility(db,f.customer,f.request),{target:null,state:'unavailable'});
+   await confirmCustomerRequestCompletion(db,f.request,f.customer,1);
+   assert.deepEqual(await readCustomerReviewEligibility(db,f.customer,f.request),{target,state:'eligible'});
+   const receipt=await submitCustomerReview(db,f.customer,f.request,{target,rating:4});
+   assert.deepEqual(await readCustomerReviewEligibility(db,f.customer,f.request),{target,state:'submitted'});
+   await db.query("UPDATE reviews SET status='HIDDEN' WHERE id=$1",[receipt.id]);
+   assert.deepEqual(await readCustomerReviewEligibility(db,f.customer,f.request),{target,state:'submitted'});
+   await db.query("UPDATE service_experiences SET status='DISPUTED' WHERE request_id=$1",[f.request]);
+   assert.deepEqual(await readCustomerReviewEligibility(db,f.customer,f.request),{target:null,state:'unavailable'});
+  },{personal:target==='professional'});
+ }
+});

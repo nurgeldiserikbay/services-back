@@ -46,6 +46,7 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
  await db.connect();await db.query('BEGIN');
  const previous=process.env.ACCOUNT_SESSION_HMAC_KEY;
  const reviewFlag=process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP;
+ const eligibilityFlag=process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_ELIGIBILITY_HTTP;
  const publicReviewFlag=process.env.SERVICES_ENABLE_PUBLIC_REVIEWS_HTTP;
  const pepper=randomBytes(32);
  process.env.ACCOUNT_SESSION_HMAC_KEY=pepper.toString('base64');
@@ -121,9 +122,23 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
    method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
    body:JSON.stringify(body),redirect:'manual',
   });
+  const eligibilityUrl=(await app.getUrl())+'/v1/account/requests/'+request+'/review-eligibility';
+  const eligibility=(token:string,id=request)=>fetch(eligibilityUrl.replace(request,id),{headers:{Authorization:'Bearer '+token},redirect:'manual'});
   delete process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP;
+  assert.equal((await eligibility(owner.token)).status,404);
   assert.equal((await review(owner.token)).status,404,'review route is default off');
   process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP='enabled';
+  delete process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_ELIGIBILITY_HTTP;
+  assert.equal((await eligibility(owner.token)).status,404);
+  process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_ELIGIBILITY_HTTP='enabled';
+  assert.equal((await eligibility('bad')).status,401);
+  assert.equal((await eligibility(foreign.token)).status,404);
+  assert.equal((await eligibility(owner.token,randomUUID())).status,404);
+  const beforeEligibility=await eligibility(owner.token);
+  assert.equal(beforeEligibility.status,200);
+  assert.match(beforeEligibility.headers.get('cache-control')??'',/private.*no-store/);
+  assert.match(beforeEligibility.headers.get('vary')??'',/Authorization/i);
+  assert.deepEqual(await beforeEligibility.json(),{target:null,state:'unavailable'});
   assert.equal((await review('bad')).status,401);
   assert.equal((await review(owner.token)).status,404,'no confirmed experience before completion');
   const stranger=await send(foreign.token,'"1"');
@@ -137,6 +152,7 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
 
   const completed=await send(owner.token,'"1"');
   assert.equal(completed.status,200);
+  assert.deepEqual(await (await eligibility(owner.token)).json(),{target:'organization',state:'eligible'});
   assert.deepEqual(await completed.json(),{id:request,state:'completed',version:2});
   assert.match(completed.headers.get('cache-control')??'',/no-store/);
   assert.equal((await db.query<{status:string;version:number}>(`
@@ -161,6 +177,7 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
   const saved=await db.query('SELECT author_person_id,organization_id,rating,status::text FROM reviews WHERE id=$1',[receipt.id]);
   assert.deepEqual(saved.rows,[{author_person_id:ownerPerson,organization_id:org,rating:5,status:'SUBMITTED'}]);
   assert.equal((await review(owner.token)).status,409,'duplicate review denied');
+  assert.deepEqual(await (await eligibility(owner.token)).json(),{target:'organization',state:'submitted'});
   assert.deepEqual(await (await fetch(publicReviewUrl)).json(),{items:[]},'submitted is not public');
   // Fixture-only publication; this is not an implementation of moderation.
   await db.query("UPDATE reviews SET status='PUBLISHED' WHERE id=$1",[receipt.id]);
@@ -179,12 +196,15 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
   assert.deepEqual(await (await fetch(publicReviewUrl)).json(),{items:[]},'hidden review is no longer public');
   await db.query('UPDATE sessions SET revoked_at=now() WHERE token_hash=$1',[owner.hash]);
   assert.equal((await review(owner.token)).status,401,'revoked bearer cannot review');
+  assert.equal((await eligibility(owner.token)).status,401,'revoked bearer cannot read eligibility');
   const revoked=await send(owner.token,'"2"');
   assert.equal(revoked.status,401,'revoked bearer denied before request lookup');
  }finally{
   await app?.close();
   if(publicReviewFlag===undefined)delete process.env.SERVICES_ENABLE_PUBLIC_REVIEWS_HTTP;
   else process.env.SERVICES_ENABLE_PUBLIC_REVIEWS_HTTP=publicReviewFlag;
+  if(eligibilityFlag===undefined)delete process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_ELIGIBILITY_HTTP;
+  else process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_ELIGIBILITY_HTTP=eligibilityFlag;
   if(reviewFlag===undefined)delete process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP;
   else process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP=reviewFlag;
   if(previous===undefined)delete process.env.ACCOUNT_SESSION_HMAC_KEY;
