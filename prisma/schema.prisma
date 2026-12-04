@@ -741,6 +741,7 @@ model Review {
   @@unique([experienceId, locationId])
   @@index([status, createdAt])
   // SQL CHECK exactly one review target and rating BETWEEN 1 AND 5.
+  moderationEvents ReviewModerationEvent[]
   @@map("reviews")
 }
 
@@ -931,6 +932,7 @@ model PlatformAdminStaff {
   mfaAttempts PlatformAdminMfaAttempts?
   securityEventsAsActor PlatformAdminSecurityEvent[] @relation("SecurityEventActor")
   securityEventsAsTarget PlatformAdminSecurityEvent[] @relation("SecurityEventTarget")
+  reviewModerationEvents ReviewModerationEvent[]
   @@map("platform_admin_staff")
 }
 
@@ -1139,4 +1141,18 @@ model ProfessionalOfferReviewTransition {
  transitionedAt DateTime @default(now()) @map("transitioned_at") @db.Timestamptz(3)
  @@id([caseId,toState])
  @@map("professional_offer_review_transitions")
+}
+
+// SQL migration additionally enforces allowed transitions and append-only evidence.
+model ReviewModerationEvent {
+ id String @id @db.Uuid
+ reviewId String @map("review_id") @db.Uuid
+ actorStaffId String @map("actor_staff_id") @db.Uuid
+ fromState ReviewStatus @map("from_state")
+ toState ReviewStatus @map("to_state")
+ occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+ review Review @relation(fields:[reviewId],references:[id],onDelete:Restrict)
+ actor PlatformAdminStaff @relation(fields:[actorStaffId],references:[id],onDelete:Restrict)
+ @@index([reviewId,occurredAt],map:"review_moderation_event_review_idx")
+ @@map("review_moderation_events")
 }
