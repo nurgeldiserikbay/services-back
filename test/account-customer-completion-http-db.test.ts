@@ -106,6 +106,10 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
   const initial=await fetch(publicReviewUrl);
   assert.equal(initial.status,200);
   assert.deepEqual(await initial.json(),{items:[]});
+  const ratingFlag=process.env.SERVICES_ENABLE_PUBLIC_REVIEW_RATING_HTTP;
+  process.env.SERVICES_ENABLE_PUBLIC_REVIEW_RATING_HTTP='enabled';
+  try{assert.deepEqual(await (await fetch(publicReviewUrl)).json(),{items:[],rating:{count:0,average:null}});}
+  finally{if(ratingFlag===undefined)delete process.env.SERVICES_ENABLE_PUBLIC_REVIEW_RATING_HTTP;else process.env.SERVICES_ENABLE_PUBLIC_REVIEW_RATING_HTTP=ratingFlag;}
   assert.match(initial.headers.get('cache-control')??'',/no-store/);
   assert.equal(initial.headers.get('x-content-type-options'),'nosniff');
   for(const invalid of ['invalid/'+org,'organization/invalid','professional/'+org,'organization/'+randomUUID()]){
@@ -166,7 +170,12 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
   assert.equal(payload.items.length,1);
   assert.ok(Number.isFinite(Date.parse(payload.items[0]!.created_at)));
   assert.deepEqual(payload,{items:[{id:receipt.id,rating:5,comment:null,created_at:payload.items[0]!.created_at}]});
-  await db.query("UPDATE reviews SET status='HIDDEN' WHERE id=$1",[receipt.id]);
+  process.env.SERVICES_ENABLE_PUBLIC_REVIEW_RATING_HTTP='enabled';
+  try{
+   assert.deepEqual(await (await fetch(publicReviewUrl)).json(),{...payload,rating:{count:1,average:5}});
+   await db.query("UPDATE reviews SET status='HIDDEN' WHERE id=$1",[receipt.id]);
+   assert.deepEqual(await (await fetch(publicReviewUrl)).json(),{items:[],rating:{count:0,average:null}});
+  }finally{if(ratingFlag===undefined)delete process.env.SERVICES_ENABLE_PUBLIC_REVIEW_RATING_HTTP;else process.env.SERVICES_ENABLE_PUBLIC_REVIEW_RATING_HTTP=ratingFlag;}
   assert.deepEqual(await (await fetch(publicReviewUrl)).json(),{items:[]},'hidden review is no longer public');
   await db.query('UPDATE sessions SET revoked_at=now() WHERE token_hash=$1',[owner.hash]);
   assert.equal((await review(owner.token)).status,401,'revoked bearer cannot review');
