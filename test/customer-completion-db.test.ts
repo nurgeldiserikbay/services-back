@@ -219,3 +219,51 @@ test('public seller reviews expose only published verified reviews and hide inac
   await assert.rejects(readPublicSellerReviews(db,'organization',randomUUID()),/Public seller not found/);
  });
 });
+
+test('review moderation enforces live scope, eligibility, stale state and immutable audit in PostgreSQL',async()=>{
+ const {randomBytes}=await import('node:crypto');
+ const {issueAdminSessionToken}=await import('../src/modules/admin/admin-session-token.js');
+ const {moderateReview}=await import('../src/modules/admin/review-moderation.transaction.js');
+ const {submitCustomerReview}=await import('../src/modules/requests/submit-customer-review.js');
+ const {readVerifiedReviewRating}=await import('../src/modules/requests/review-rating.repository.js');
+ await withFixture(async(db,f)=>{
+  await confirmCustomerRequestCompletion(db,f.request,f.customer,1);
+  const review=await submitCustomerReview(db,f.customer,f.request,{target:'organization',rating:4});
+  const user=randomUUID(),staff=randomUUID(),grant=randomUUID();
+  const pepper=randomBytes(32),token=issueAdminSessionToken(pepper);
+  await db.query('INSERT INTO users(id) VALUES($1)',[user]);
+  await db.query("INSERT INTO platform_admin_staff(id,user_id,role) VALUES($1,$2,'operator')",[staff,user]);
+  await db.query(`INSERT INTO platform_admin_sessions(id,staff_id,token_hash,mfa_verified_at,expires_at)
+    VALUES($1,$2,$3,now()-interval '1 minute',now()+interval '1 hour')`,[randomUUID(),staff,token.tokenHash]);
+  await db.query(`INSERT INTO platform_admin_totp_factors(staff_id,encrypted_secret,key_version,created_at,activated_at)
+    VALUES($1,'integration-test-placeholder-encrypted-envelope','test-v1',now()-interval '4 minutes',now()-interval '3 minutes')`,[staff]);
+  const run=(action:string,expected_state:string)=>moderateReview(db,token.token,pepper,review.id,{action,expected_state});
+  await assert.rejects(run('START_REVIEW','SUBMITTED'),/Authentication required/);
+  await db.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[grant,staff,'review:'+review.id]);
+  await assert.rejects(run('PUBLISH','SUBMITTED'),/state conflict/);
+  assert.deepEqual(await run('START_REVIEW','SUBMITTED'),{id:review.id,status:'UNDER_REVIEW'});
+  await assert.rejects(run('START_REVIEW','SUBMITTED'),/state conflict/);
+  await db.query('UPDATE reviews SET verified_experience_snapshot=false WHERE id=$1',[review.id]);
+  await assert.rejects(run('PUBLISH','UNDER_REVIEW'),/not eligible/);
+  await db.query('UPDATE reviews SET verified_experience_snapshot=true WHERE id=$1',[review.id]);
+  assert.deepEqual(await run('PUBLISH','UNDER_REVIEW'),{id:review.id,status:'PUBLISHED'});
+  assert.deepEqual(await readVerifiedReviewRating(db,'organization',f.seller),{count:1,average:4});
+  await db.query('DELETE FROM platform_admin_grants WHERE id=$1',[grant]);
+  await assert.rejects(run('HIDE','PUBLISHED'),/Authentication required/);
+  await db.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[grant,staff,'review:'+review.id]);
+  assert.deepEqual(await run('HIDE','PUBLISHED'),{id:review.id,status:'HIDDEN'});
+  await assert.rejects(run('REMOVE','HIDDEN'),/separate review/);
+  assert.deepEqual(await readVerifiedReviewRating(db,'organization',f.seller),{count:0,average:null});
+  const evidence=await db.query('SELECT actor_staff_id,from_state::text,to_state::text FROM review_moderation_events WHERE review_id=$1',[review.id]);
+  assert.equal(evidence.rows.length,3);
+  for(const [from_state,to_state] of [['SUBMITTED','UNDER_REVIEW'],['UNDER_REVIEW','PUBLISHED'],['PUBLISHED','HIDDEN']])
+   assert.ok(evidence.rows.some(row=>row.actor_staff_id===staff&&row.from_state===from_state&&row.to_state===to_state));
+  for(const sql of ['UPDATE review_moderation_events SET occurred_at=now() WHERE review_id=$1','DELETE FROM review_moderation_events WHERE review_id=$1']){
+   await db.query('SAVEPOINT immutable_check');
+   await assert.rejects(db.query(sql,[review.id]),/append-only/);
+   await db.query('ROLLBACK TO SAVEPOINT immutable_check');
+   await db.query('RELEASE SAVEPOINT immutable_check');
+  }
+  assert.equal((await db.query('SELECT id FROM review_moderation_events WHERE review_id=$1',[review.id])).rowCount,3);
+ });
+});
