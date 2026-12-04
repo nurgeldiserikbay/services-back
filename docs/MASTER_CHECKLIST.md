@@ -4,6 +4,10 @@
 **Status:** living acceptance register; statuses are evidence-based, not a claim that CI is green.
 **Baseline:** 2026-11-15. Previous 85% estimate is historical and **not verified**; do not treat it as a calculated completion percentage.
 
+### 2026-12-04 — review integration evidence (37/117 → 39/117)
+- [Frontend main CI #47302796171 PASS](https://github.com/nurgeldiserikbay/services-front/actions/runs/47302796171) at `0c1c0048f1a0eb256a818525f6dd1a9d45cc0608`, backend `c239998c5e3e7f511ebe40c96c0aed301051324f` ([main CI PASS](https://github.com/nurgeldiserikbay/services-back/actions/runs/47289672746)), admin `95bbe2328d476a7a70094ede3ac8ea70e95e16ad` ([main CI PASS](https://github.com/nurgeldiserikbay/services-admin/actions/runs/47277846894)). Real customer BFF submission, scoped Admin BFF start/publish/hide, public visibility and exact audit count, foreign/CSRF/duplicate denial, revoked session and concurrent moderation verified in disposable CI PostgreSQL.
+- Promote separate seller-kind reviews and rating calculation only. Review permissions, duplicate/fraud protection, moderation (removal/appeals and full policy), and frontend (actual browser interaction, aggregate display) remain open. No real MFA login, staging or production enablement. Recount the Acceptance items section: 39/117, 78 open. Earlier counts are historical.
+
 ### 2026-12-03 — corporate offer moderation and release evidence
 - [x] Isolated three-component corporate offer owner HTTP journey, scoped Admin Chrome review/approval, PostgreSQL exact revision and actor evidence, publication and membership denial: [Frontend CI #47059960410 PASS](https://github.com/nurgeldiserikbay/services-front/actions/runs/47059960410), frontend `6ffc088721db8eebf301e9094fd05b76eeb57d88`, backend `9d282c249653762ddf758a17d5a3d64c4018626b`, admin `b8d2d785f46280c477656e324b891a93931f0cad`.
 - [x] Static API gap worklist and eight source-reviewed candidate design routes: [reconciliation worklist](../contracts/api-design-reconciliation-worklist.md). Candidate equivalence is not approved.
@@ -839,9 +843,9 @@
 
 ### Reviews & ratings
 
-- [ ] Separate company and professional reviews — Prepared; verification pending
+- [x] Separate company and professional reviews — Verified 2026-12-04 for registered customers of the actual contracting seller: backend PostgreSQL tests cover distinct organization and professional targets and reject cross-kind submissions; public list is seller-scoped. [Backend main CI #47289672746 PASS](https://github.com/nurgeldiserikbay/services-back/actions/runs/47289672746). Guest and performer/location review policies remain open.
 - [ ] Review permissions — Pending verification
-- [ ] Rating calculation — Pending verification
+- [x] Rating calculation — Verified 2026-12-04 in [Backend main CI #47289672746 PASS](https://github.com/nurgeldiserikbay/services-back/actions/runs/47289672746): aggregate includes only published verified completed experiences, isolates seller kinds and updates after publication/hiding. Aggregate display on public profiles remains open.
 - [ ] Duplicate/fraud protection — Pending verification
 - [ ] Review moderation — Pending verification
 - [ ] Review frontend — Pending verification
