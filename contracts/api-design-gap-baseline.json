@@ -130,6 +130,7 @@
     "POST /admin/moderation/cases/{id}/decision",
     "POST /admin/moderation/cases/{id}/offer-advance",
     "POST /admin/moderation/cases/{id}/offer-decision",
+    "POST /admin/moderation/reviews/{id}/decision",
     "POST /admin/session/logout",
     "POST /auth/private/account/challenges",
     "POST /auth/private/account/verify",
