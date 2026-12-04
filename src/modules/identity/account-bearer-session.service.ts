@@ -1,3 +1,4 @@
+import {submitReviewReport,ReviewReportRejected,type ReviewReportReceipt} from '../requests/submit-review-report.js';
 import {readCustomerReviewEligibility,type CustomerReviewEligibility} from '../requests/customer-review-eligibility.js';
 import {submitCustomerReview,CustomerReviewRejected,type CustomerReviewReceipt} from '../requests/submit-customer-review.js';
 import {listOwnOrganizationOffers,listOwnOrganizations} from './account-organization-offers.js';
@@ -98,6 +99,23 @@ export class AccountBearerSessionService{
           if(error.reason==='conflict')throw new ConflictException('Request state changed');
           // Conceal existence of another customer's request (IDOR defense).
           throw new NotFoundException('Request not found');
+        }
+        throw error;
+      }
+    });
+  }
+
+  async reportReview(token:string,reviewId:string,body:unknown):Promise<ReviewReportReceipt>{
+    const pepper=this.getPepper();
+    return this.db.transaction(async client=>{
+      const actor=await readAccountMe(client,token,pepper);
+      if(!actor)throw new UnauthorizedException('Authentication required');
+      try{return await submitReviewReport(client,actor.person_id,reviewId,body);}
+      catch(error){
+        if(error instanceof ReviewReportRejected){
+          if(error.reason==='invalid_input')throw new BadRequestException('Invalid report');
+          if(error.reason==='conflict')throw new ConflictException('Report already submitted');
+          throw new NotFoundException('Review not found');
         }
         throw error;
       }

@@ -496,3 +496,31 @@ test('concurrent customer review submissions commit exactly one review per exper
   },{personal:target==='professional'});
  }
 });
+
+test('registered review report intake is bounded to visible reviews and never changes rating',async()=>{
+ const {submitCustomerReview}=await import('../src/modules/requests/submit-customer-review.js');
+ const {submitReviewReport,ReviewReportRejected}=await import('../src/modules/requests/submit-review-report.js');
+ const {readPublicSellerReviewSummary}=await import('../src/modules/catalog/public-seller-reviews.repository.js');
+ await withFixture(async(db,f)=>{
+  const user=randomUUID(),reporter=randomUUID();
+  await db.query('INSERT INTO users(id) VALUES($1)',[user]);
+  await db.query('INSERT INTO persons(id,user_id) VALUES($1,$2)',[reporter,user]);
+  await confirmCustomerRequestCompletion(db,f.request,f.customer,1);
+  const review=await submitCustomerReview(db,f.customer,f.request,{target:'organization',rating:4});
+  const reason={reason_code:'SPAM'};
+  const denied=(e:unknown)=>e instanceof ReviewReportRejected&&e.reason==='not_found';
+  await assert.rejects(submitReviewReport(db,reporter,review.id,reason),denied);
+  await assert.rejects(submitReviewReport(db,reporter,randomUUID(),reason),denied);
+  await db.query("UPDATE reviews SET status='PUBLISHED' WHERE id=$1",[review.id]);
+  for(const invalid of [{reason_code:'POLICY_COMPLIANT'},{...reason,reporter_person_id:f.customer},{reason_code:'arbitrary'},null])
+   await assert.rejects(submitReviewReport(db,reporter,review.id,invalid),(e:unknown)=>e instanceof ReviewReportRejected&&e.reason==='invalid_input');
+  const before=await readPublicSellerReviewSummary(db,'organization',f.seller);
+  const receipt=await submitReviewReport(db,reporter,review.id,reason);
+  assert.equal(receipt.status,'submitted');
+  assert.deepEqual((await db.query('SELECT reporter_person_id::text,reason_code FROM review_reports WHERE id=$1',[receipt.id])).rows,[{reporter_person_id:reporter,reason_code:'SPAM'}]);
+  await assert.rejects(submitReviewReport(db,reporter,review.id,reason),(e:unknown)=>e instanceof ReviewReportRejected&&e.reason==='conflict');
+  assert.deepEqual(await readPublicSellerReviewSummary(db,'organization',f.seller),before);
+  await db.query("UPDATE reviews SET status='HIDDEN' WHERE id=$1",[review.id]);
+  await assert.rejects(submitReviewReport(db,f.customer,review.id,reason),denied);
+ });
+});

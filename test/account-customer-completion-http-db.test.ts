@@ -45,6 +45,7 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
  const db=new Client({connectionString:process.env.DATABASE_URL});
  await db.connect();await db.query('BEGIN');
  const previous=process.env.ACCOUNT_SESSION_HMAC_KEY;
+ const reportFlag=process.env.SERVICES_ENABLE_REVIEW_REPORT_HTTP;
  const reviewFlag=process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_HTTP;
  const eligibilityFlag=process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_ELIGIBILITY_HTTP;
  const publicReviewFlag=process.env.SERVICES_ENABLE_PUBLIC_REVIEWS_HTTP;
@@ -179,6 +180,15 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
   assert.equal((await review(owner.token)).status,409,'duplicate review denied');
   assert.deepEqual(await (await eligibility(owner.token)).json(),{target:'organization',state:'submitted'});
   assert.deepEqual(await (await fetch(publicReviewUrl)).json(),{items:[]},'submitted is not public');
+  const reportUrl=(await app.getUrl())+'/v1/account/reviews/'+receipt.id+'/reports';
+  const report=(token:string,body:unknown={reason_code:'SPAM'},id=receipt.id)=>fetch(reportUrl.replace(receipt.id,id),{
+   method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'manual',
+  });
+  delete process.env.SERVICES_ENABLE_REVIEW_REPORT_HTTP;
+  assert.equal((await report(foreign.token)).status,404);
+  process.env.SERVICES_ENABLE_REVIEW_REPORT_HTTP='enabled';
+  assert.equal((await report('bad')).status,401);
+  assert.equal((await report(foreign.token)).status,404);
   // Fixture-only publication; this is not an implementation of moderation.
   await db.query("UPDATE reviews SET status='PUBLISHED' WHERE id=$1",[receipt.id]);
   const published=await fetch(publicReviewUrl);
@@ -187,6 +197,17 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
   assert.equal(payload.items.length,1);
   assert.ok(Number.isFinite(Date.parse(payload.items[0]!.created_at)));
   assert.deepEqual(payload,{items:[{id:receipt.id,rating:5,comment:null,created_at:payload.items[0]!.created_at}]});
+  assert.equal((await report(foreign.token,{reason_code:'POLICY_COMPLIANT'})).status,400);
+  assert.equal((await report(foreign.token,{reason_code:'SPAM',reporter_person_id:ownerPerson})).status,400);
+  assert.equal((await report(foreign.token,{reason_code:'SPAM'},randomUUID())).status,404);
+  const reported=await report(foreign.token);
+  assert.equal(reported.status,201);
+  assert.match(reported.headers.get('cache-control')??'',/private.*no-store/);
+  const reportReceipt=await reported.json() as {id:string;status:string};
+  assert.deepEqual(reportReceipt,{id:reportReceipt.id,status:'submitted'});
+  assert.deepEqual((await db.query('SELECT reporter_person_id::text,reason_code FROM review_reports WHERE id=$1',[reportReceipt.id])).rows,[{reporter_person_id:foreignPerson,reason_code:'SPAM'}]);
+  assert.equal((await report(foreign.token)).status,409);
+  assert.deepEqual(await (await fetch(publicReviewUrl)).json(),payload);
   process.env.SERVICES_ENABLE_PUBLIC_REVIEW_RATING_HTTP='enabled';
   try{
    assert.deepEqual(await (await fetch(publicReviewUrl)).json(),{...payload,rating:{count:1,average:5}});
@@ -197,10 +218,14 @@ test('real Nest HTTP and PostgreSQL complete only for active owning bearer',asyn
   await db.query('UPDATE sessions SET revoked_at=now() WHERE token_hash=$1',[owner.hash]);
   assert.equal((await review(owner.token)).status,401,'revoked bearer cannot review');
   assert.equal((await eligibility(owner.token)).status,401,'revoked bearer cannot read eligibility');
+  assert.equal((await report(owner.token)).status,401);
+  assert.equal((await report(foreign.token)).status,404);
   const revoked=await send(owner.token,'"2"');
   assert.equal(revoked.status,401,'revoked bearer denied before request lookup');
  }finally{
   await app?.close();
+  if(reportFlag===undefined)delete process.env.SERVICES_ENABLE_REVIEW_REPORT_HTTP;
+  else process.env.SERVICES_ENABLE_REVIEW_REPORT_HTTP=reportFlag;
   if(publicReviewFlag===undefined)delete process.env.SERVICES_ENABLE_PUBLIC_REVIEWS_HTTP;
   else process.env.SERVICES_ENABLE_PUBLIC_REVIEWS_HTTP=publicReviewFlag;
   if(eligibilityFlag===undefined)delete process.env.SERVICES_ENABLE_CUSTOMER_REVIEW_ELIGIBILITY_HTTP;
