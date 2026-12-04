@@ -1,4 +1,10 @@
+import 'reflect-metadata';
 import {test} from 'node:test';
+import {Module} from '@nestjs/common';
+import {NestFactory} from '@nestjs/core';
+import {DatabasePool} from '../src/platform/database/database.pool.js';
+import {PlatformProfessionalDecisionController} from '../src/modules/admin/admin-professional-decision.controller.js';
+import {PlatformProfessionalDecisionService} from '../src/modules/admin/admin-professional-decision.service.js';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {Client} from 'pg';
@@ -241,7 +247,44 @@ test('review moderation enforces live scope, eligibility, stale state and immuta
   await assert.rejects(run('START_REVIEW','SUBMITTED'),/Authentication required/);
   await db.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[grant,staff,'review:'+review.id]);
   await assert.rejects(run('PUBLISH','SUBMITTED'),/state conflict/);
-  assert.deepEqual(await run('START_REVIEW','SUBMITTED'),{id:review.id,status:'UNDER_REVIEW'});
+  const priorFlag=process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP;
+  const priorKey=process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY;
+  @Module({controllers:[PlatformProfessionalDecisionController],providers:[
+   PlatformProfessionalDecisionService,
+   {provide:DatabasePool,useValue:{transaction:async<T>(work:(client:Client)=>Promise<T>)=>work(db)}},
+  ]})
+  class IsolatedReviewModerationModule{}
+  const app=await NestFactory.create(IsolatedReviewModerationModule,{logger:false});
+  try{
+   app.setGlobalPrefix('v1');
+   await app.listen(0,'127.0.0.1');
+   const url=(await app.getUrl())+'/v1/admin/moderation/reviews/'+review.id+'/decision';
+   const post=(action:string,expected_state:string,headers:Record<string,string>={})=>fetch(url,{
+    method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token.token,...headers},
+    body:JSON.stringify({action,expected_state}),redirect:'manual',
+   });
+   process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY=pepper.toString('base64');
+   delete process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP;
+   assert.equal((await post('START_REVIEW','SUBMITTED')).status,401);
+   process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP='enabled';
+   assert.equal((await post('START_REVIEW','SUBMITTED',{Authorization:'Bearer invalid'})).status,401);
+   assert.equal((await post('START_REVIEW','SUBMITTED',{Origin:'https://untrusted.example'})).status,401);
+   assert.equal((await post('START_REVIEW','SUBMITTED',{'Sec-Fetch-Site':'cross-site'})).status,401);
+   assert.equal((await post('START_REVIEW','SUBMITTED',{'Content-Type':'text/plain'})).status,401);
+   assert.equal((await db.query('SELECT id FROM review_moderation_events WHERE review_id=$1',[review.id])).rowCount,0);
+   const accepted=await post('START_REVIEW','SUBMITTED');
+   assert.equal(accepted.status,200);
+   assert.match(accepted.headers.get('cache-control')??'',/no-store/);
+   assert.equal(accepted.headers.get('set-cookie'),null);
+   assert.deepEqual(await accepted.json(),{id:review.id,status:'UNDER_REVIEW'});
+   assert.equal((await post('START_REVIEW','SUBMITTED')).status,409);
+  }finally{
+   await app.close();
+   if(priorFlag===undefined)delete process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP;
+   else process.env.SERVICES_ENABLE_PLATFORM_REVIEW_MODERATION_HTTP=priorFlag;
+   if(priorKey===undefined)delete process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY;
+   else process.env.PLATFORM_ADMIN_SESSION_HMAC_KEY=priorKey;
+  }
   await assert.rejects(run('START_REVIEW','SUBMITTED'),/state conflict/);
   await db.query('UPDATE reviews SET verified_experience_snapshot=false WHERE id=$1',[review.id]);
   await assert.rejects(run('PUBLISH','UNDER_REVIEW'),/not eligible/);
