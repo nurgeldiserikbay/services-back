@@ -215,6 +215,7 @@ model Person {
   experiences           ServiceExperience[]
   customerReliability   ReliabilityEvent[]     @relation("CustomerReliability")
   notifications         NotificationIntent[]
+  reviewReports ReviewReport[]
   @@map("persons")
 }
 
@@ -742,6 +743,7 @@ model Review {
   @@index([status, createdAt])
   // SQL CHECK exactly one review target and rating BETWEEN 1 AND 5.
   moderationEvents ReviewModerationEvent[]
+  reports ReviewReport[]
   @@map("reviews")
 }
 
@@ -1156,4 +1158,17 @@ model ReviewModerationEvent {
  actor PlatformAdminStaff @relation(fields:[actorStaffId],references:[id],onDelete:Restrict)
  @@index([reviewId,occurredAt],map:"review_moderation_event_review_idx")
  @@map("review_moderation_events")
+}
+
+model ReviewReport {
+ id String @id @db.Uuid
+ reviewId String @map("review_id") @db.Uuid
+ reporterPersonId String? @map("reporter_person_id") @db.Uuid
+ reasonCode String @map("reason_code")
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+ review Review @relation(fields:[reviewId],references:[id],onDelete:Restrict)
+ reporter Person? @relation(fields:[reporterPersonId],references:[id],onDelete:SetNull)
+ @@unique([reviewId,reporterPersonId],map:"review_report_once")
+ @@index([reviewId,createdAt],map:"review_report_review_created_idx")
+ @@map("review_reports")
 }
