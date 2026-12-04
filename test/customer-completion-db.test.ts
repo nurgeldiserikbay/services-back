@@ -366,6 +366,10 @@ test('concurrent review decisions serialize and write one audit event',async()=>
   await db.query("INSERT INTO platform_admin_sessions(id,staff_id,token_hash,mfa_verified_at,expires_at) VALUES($1,$2,$3,now()-interval '1 minute',now()+interval '1 hour')",[randomUUID(),staff,token.tokenHash]);
   await db.query("INSERT INTO platform_admin_totp_factors(staff_id,encrypted_secret,key_version,created_at,activated_at) VALUES($1,'integration-test-placeholder-encrypted-envelope','test-v1',now()-interval '4 minutes',now()-interval '3 minutes')",[staff]);
   await db.query('INSERT INTO platform_admin_grants(id,staff_id,scope) VALUES($1,$2,$3)',[randomUUID(),staff,'review:'+review.id]);
+  // Remove completion side effects before committing the concurrency fixture;
+  // other integration tests consume the shared outbox globally.
+  await db.query('DELETE FROM notification_intents WHERE domain_event_id IN (SELECT id FROM domain_outbox_events WHERE subject_id=$1)',[f.request]);
+  await db.query('DELETE FROM domain_outbox_events WHERE subject_id=$1',[f.request]);
   await db.query('COMMIT');
   const clients=[new Client({connectionString:process.env.DATABASE_URL}),new Client({connectionString:process.env.DATABASE_URL})];
   try{
