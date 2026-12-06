@@ -376,6 +376,7 @@ model Affiliation {
   organizationId       String                  @map("organization_id") @db.Uuid
   professionalId       String                  @map("professional_id") @db.Uuid
   status               AffiliationStatus       @default(INVITED)
+  relationType         String?                 @map("relation_type") @db.VarChar(16)
   specialistApprovedAt DateTime?               @map("specialist_approved_at") @db.Timestamptz(3)
   companyApprovedAt    DateTime?               @map("company_approved_at") @db.Timestamptz(3)
   endedAt              DateTime?               @map("ended_at") @db.Timestamptz(3)
@@ -1140,6 +1141,24 @@ model ProfessionalProfileModerationSubmission {
  submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz(3)
  @@unique([profileId,profileVersion],map:"profile_submission_version_unique")
  @@map("professional_profile_moderation_submissions")
+}
+
+model OrganizationModerationSubmission {
+ caseId String @id @map("case_id") @db.Uuid
+ organizationId String @map("organization_id") @db.Uuid
+ submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz(3)
+ @@index([organizationId,submittedAt],map:"organization_moderation_submissions_org_idx")
+ @@map("organization_moderation_submissions")
+}
+
+model OrganizationModerationDecision {
+ id String @id @db.Uuid
+ caseId String @unique @map("case_id") @db.Uuid
+ organizationId String @map("organization_id") @db.Uuid
+ actorStaffId String @map("actor_staff_id") @db.Uuid
+ decision String @db.VarChar(8)
+ decidedAt DateTime @default(now()) @map("decided_at") @db.Timestamptz(3)
+ @@map("organization_moderation_decisions")
 }
 
 /** Append-only audit of sequential offer review. */
