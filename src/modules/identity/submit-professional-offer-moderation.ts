@@ -1,3 +1,4 @@
+import {ACTIVATABLE_DELIVERY_SQL} from './offer-delivery-scope.js';
 import {ConflictException,NotFoundException,UnauthorizedException} from '@nestjs/common';
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
@@ -17,7 +18,7 @@ export async function submitOwnOfferModeration(db:Pick<PoolClient,'query'>,token
  if(!['DRAFT','PUBLISHED'].includes(profile.rows[0].status))throw new ConflictException('Profile unavailable');
  const offer=await db.query<{status:string;revision:number;definition_id:string;eligible:boolean}>(`
  SELECT status::text,revision,definition_id::text,
- (length(trim(title))>=3 AND delivery_mode='online' AND location_id IS NULL AND city_id IS NULL AND contacts='{}'::jsonb) AS eligible
+ (length(trim(title))>=3 AND ${ACTIVATABLE_DELIVERY_SQL}) AS eligible
  FROM service_offers WHERE id=$1::uuid AND professional_id=$2::uuid AND organization_id IS NULL FOR UPDATE
  `,[cmd.offerId,cmd.profileId]);
  if(offer.rows.length!==1)throw new NotFoundException('Offer unavailable');

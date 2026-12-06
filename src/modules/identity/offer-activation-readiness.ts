@@ -1,3 +1,4 @@
+import {isActivatableDelivery} from './offer-delivery-scope.js';
 import {BadRequestException,ConflictException,NotFoundException,UnauthorizedException} from '@nestjs/common';
 import type {PoolClient} from 'pg';
 import {readAccountMe} from './account-me.js';
@@ -25,7 +26,7 @@ async function lockAndValidateOfferActivation(db:Pick<PoolClient,'query'>,token:
  if(offer.rows.length!==1)throw new NotFoundException('Offer unavailable');
  const row=offer.rows[0];
  if(row.status!==(cmd.action==='publish'?'DRAFT':'PAUSED')||row.revision!==cmd.revision)throw new ConflictException('Offer state or revision conflict');
- if(row.title.trim().length<3||row.delivery_mode!=='online'||row.location_id!==null||row.city_id!==null||row.contacts_empty!==true)
+ if(row.title.trim().length<3||!isActivatableDelivery(row))
   throw new ConflictException('Offer content outside supported activation scope');
  const evidence=await db.query<{taxonomy_valid:boolean;moderation_blocked:boolean;active_obligations:boolean}>(`
  SELECT EXISTS(SELECT 1 FROM profession_services WHERE profession_id=$1::uuid AND service_id=$2::uuid) AS taxonomy_valid,

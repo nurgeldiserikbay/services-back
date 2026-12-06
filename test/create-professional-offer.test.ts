@@ -36,7 +36,7 @@ const replay={sql:/INSERT INTO idempotency_records/,rows:[]};
 const prior={sql:/SELECT request_hash/,rows:[{request_hash:hash,state:'COMPLETED',response_status:201,response_body:receipt,live:true}]};
 
 test('draft input rejects extra ownership/status fields and invalid keys',()=>{
- assert.deepEqual(parseDraftOffer(profile,{...body,title:'  Demo lesson  '},key),{profileId:profile,definitionId:definition,title:body.title,key});
+ assert.deepEqual(parseDraftOffer(profile,{...body,title:'  Demo lesson  '},key),{profileId:profile,definitionId:definition,title:body.title,key,deliveryMode:'online',cityId:null});
  for(const bad of [null,[],{...body,status:'PUBLISHED'},{...body,professional_id:person},{...body,title:'ab'},{...body,title:'bad\nname'},{...body,definition_id:'bad'}])
   assert.throws(()=>parseDraftOffer(profile,bad,key),BadRequestException);
  for(const bad of [null,'short','contains space'])assert.throws(()=>parseDraftOffer(profile,body,bad),BadRequestException);
@@ -49,7 +49,7 @@ test('foreign profile is concealed before ledger mutation',async()=>{
  await assert.rejects(createProfessionalOfferDraft(m.db,token,pepper,profile,body,key),NotFoundException);m.done();
 });
 test('draft creation binds taxonomy and completes ledger',async()=>{
- const m=mock([...owner(),ledger,{sql:/INSERT INTO service_offers.*'DRAFT'.*profession_services/,rows:[receipt],check:args=>assert.deepEqual(args.slice(1),[profile,body.title,profession,definition])},{sql:/UPDATE idempotency_records/,rows:[{id:offer}],check:args=>assert.deepEqual(JSON.parse(String(args[1])),receipt)}]);
+ const m=mock([...owner(),ledger,{sql:/INSERT INTO service_offers.*'DRAFT'.*profession_services/,rows:[receipt],check:args=>assert.deepEqual(args.slice(1),[profile,body.title,profession,definition,'online',null])},{sql:/UPDATE idempotency_records/,rows:[{id:offer}],check:args=>assert.deepEqual(JSON.parse(String(args[1])),receipt)}]);
  assert.deepEqual(await createProfessionalOfferDraft(m.db,token,pepper,profile,body,key),receipt);m.done();
 });
 test('unrelated service definition fails without completing ledger',async()=>{
@@ -69,4 +69,13 @@ test('changed payload or expired ledger conflicts',async()=>{
 test('replay cannot return edited or published offer',async()=>{
  const m=mock([...owner(),replay,prior,{sql:/FROM service_offers.*FOR SHARE/,rows:[]}]);
  await assert.rejects(createProfessionalOfferDraft(m.db,token,pepper,profile,body,key),ConflictException);m.done();
+});
+
+test('in-person draft requires a city; online draft forbids one',()=>{
+ const city='10000000-0000-4000-8000-0000000000c1';
+ assert.deepEqual(parseDraftOffer(profile,{...body,delivery_mode:'at_location',city_id:city},key),
+  {profileId:profile,definitionId:definition,title:body.title,key,deliveryMode:'at_location',cityId:city});
+ for(const bad of [{...body,delivery_mode:'at_location'},{...body,delivery_mode:'teleport',city_id:city},
+  {...body,delivery_mode:'online',city_id:city},{...body,city_id:city},{...body,delivery_mode:'at_customer',city_id:'nope'}])
+  assert.throws(()=>parseDraftOffer(profile,bad,key),BadRequestException);
 });

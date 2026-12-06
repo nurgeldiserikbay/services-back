@@ -105,7 +105,7 @@ export class PlatformModerationReadService{
      !Number.isSafeInteger(row.offer_revision)||row.offer_revision<1||row.current_revision!==row.offer_revision||
      typeof row.title!=='string'||row.title.length>200||
      !(row.price_label===null||typeof row.price_label==='string'&&row.price_label.length<=160)||
-     row.delivery_mode!=='online'||!['DRAFT','PAUSED'].includes(row.status)||!['triage','in_review','decision'].includes(row.state)||
+     !['online','at_location','at_customer','hybrid'].includes(row.delivery_mode)||!['DRAFT','PAUSED'].includes(row.status)||!['triage','in_review','decision'].includes(row.state)||
      completed<now||principal.sessionExpiresAt<=completed||completed-principal.mfaVerifiedAt>900000)
      throw new UnauthorizedException('Authentication required');
     return row;
