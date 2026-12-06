@@ -21,8 +21,21 @@ const STATES=new Set(['triage','in_review','decision','appeal','closed']);
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 
-type AdminReviewRow={id:string;status:string;rating:number;comment:string|null;target:string;created_at:Date;role:string};
-export type AdminReviewSummary=Readonly<{id:string;status:string;rating:number;comment:string|null;target:'professional'|'organization';createdAt:string;canModerate:boolean}>;
+const REPORT_CODES=['PERSONAL_DATA','ABUSE','SPAM','UNVERIFIED_EXPERIENCE','IRRELEVANT_CONTENT'] as const;
+export type ReviewReportCount=Readonly<{reasonCode:typeof REPORT_CODES[number];count:number}>;
+export function validateReviewReportCounts(value:unknown):ReviewReportCount[]{
+ if(!Array.isArray(value)||value.length>REPORT_CODES.length)throw new UnauthorizedException('Authentication required');
+ const seen=new Set<string>();
+ return value.map(row=>{
+  if(!row||typeof row!=='object'||Object.keys(row).sort().join(',')!=='count,reasonCode'||
+   !REPORT_CODES.includes(row.reasonCode)||seen.has(row.reasonCode)||!Number.isSafeInteger(row.count)||row.count<1)
+   throw new UnauthorizedException('Authentication required');
+  seen.add(row.reasonCode);
+  return {reasonCode:row.reasonCode,count:row.count};
+ });
+}
+type AdminReviewRow={id:string;status:string;rating:number;comment:string|null;target:string;created_at:Date;role:string;report_counts?:unknown};
+export type AdminReviewSummary=Readonly<{id:string;status:string;rating:number;comment:string|null;target:'professional'|'organization';createdAt:string;canModerate:boolean;reportCounts?:ReviewReportCount[]}>;
 export function validateAdminReviewRows(rows:readonly AdminReviewRow[],scopes:ReadonlySet<string>):AdminReviewSummary[]{
  if(!Array.isArray(rows)||rows.length>20)throw new UnauthorizedException('Authentication required');
  const seen=new Set<string>();
@@ -36,7 +49,7 @@ export function validateAdminReviewRows(rows:readonly AdminReviewRow[],scopes:Re
    !['owner','admin','operator','auditor'].includes(row.role))throw new UnauthorizedException('Authentication required');
   seen.add(row.id.toLowerCase());
   return {id:row.id,status:row.status,rating:row.rating,comment:row.comment,target:row.target,
-   createdAt:row.created_at.toISOString(),canModerate:row.role!=='auditor'&&row.status!=='HIDDEN'};
+   createdAt:row.created_at.toISOString(),canModerate:row.role!=='auditor'&&row.status!=='HIDDEN',...(row.report_counts===undefined?{}:{reportCounts:validateReviewReportCounts(row.report_counts)})};
  });
 }
 
@@ -199,12 +212,14 @@ export class PlatformModerationReadService{
     if(!principal)throw new UnauthorizedException('Authentication required');
     const scopes=principal.resourceScopes.filter(scope=>scope.startsWith('review:')&&canPerformAdminOperation(principal,'moderation.read',scope,now));
     if(!scopes.length)throw new UnauthorizedException('Authentication required');
+    const includeReports=process.env.SERVICES_ENABLE_PLATFORM_REVIEW_REPORT_SUMMARY==='enabled';
     const result=await client.query<AdminReviewRow>(`
      SELECT r.id::text,r.status::text,r.rating,
       CASE WHEN r.anonymized_at IS NULL THEN r.comment ELSE NULL END AS comment,
       CASE WHEN r.professional_id IS NOT NULL AND r.organization_id IS NULL THEN 'professional'
        WHEN r.organization_id IS NOT NULL AND r.professional_id IS NULL THEN 'organization' END AS target,
       r.created_at,staff.role
+      ${includeReports?`, (SELECT COALESCE(jsonb_agg(jsonb_build_object('reasonCode',counts.reason_code,'count',counts.n) ORDER BY counts.reason_code),'[]'::jsonb) FROM (SELECT reason_code,count(*) AS n FROM review_reports WHERE review_id=r.id GROUP BY reason_code) counts) AS report_counts`:''}
      FROM reviews r
      JOIN platform_admin_grants g ON g.scope='review:'||r.id::text
      JOIN platform_admin_staff staff ON staff.id=g.staff_id
@@ -222,6 +237,7 @@ export class PlatformModerationReadService{
     const completed=Date.now();
     if(completed<now||principal.sessionExpiresAt<=completed||completed-principal.mfaVerifiedAt>900000)
      throw new UnauthorizedException('Authentication required');
+    if(includeReports&&result.rows.some(row=>row.report_counts===undefined))throw new UnauthorizedException('Authentication required');
     return {items:validateAdminReviewRows(result.rows,new Set(scopes))};
    });
   }catch{throw new UnauthorizedException('Authentication required');}
