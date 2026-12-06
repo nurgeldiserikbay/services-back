@@ -25,6 +25,7 @@ import {createRegisteredCustomerRequestInTransaction,RegisteredRequestRejected,
  type RegisteredRequestReceipt} from '../requests/registered-customer-request.transaction.js';
 import type {GuestRequestInput} from '../guest-requests/guest-request.validation.js';
 import {publishOwnProfessionalProfile,type PublishReceipt} from './publish-professional-profile.js';
+import {submitOwnProfileModeration,type ProfileSubmissionReceipt} from './submit-professional-profile-moderation.js';
 import {requestOwnProfileAppeal,type AppealReceipt} from './request-professional-profile-appeal.js';
 import {findOwnAppealableProfileRejection,type AppealableProfileDecision} from './appealable-professional-profile-rejection.js';
 import {readProfilePreview,type ProfilePreview} from './professional-profile-preview.js';
@@ -161,6 +162,11 @@ export class AccountBearerSessionService{
   async publishProfessionalProfile(token:string,id:unknown,match:unknown,body:unknown):Promise<PublishReceipt>{
     const pepper=this.getPepper();
     return this.db.transaction(client=>publishOwnProfessionalProfile(client,token,pepper,id,match,body));
+  }
+
+  async submitProfileModeration(token:string,id:unknown,match:unknown,body:unknown):Promise<ProfileSubmissionReceipt>{
+    const pepper=this.getPepper();
+    return this.db.transaction(client=>submitOwnProfileModeration(client,token,pepper,id,match,body));
   }
 
   async appealableProfessionalRejection(token:string,id:unknown):Promise<AppealableProfileDecision|null>{

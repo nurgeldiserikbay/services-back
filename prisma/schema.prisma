@@ -1132,6 +1132,16 @@ model ProfessionalOfferModerationSubmission {
  @@map("professional_offer_moderation_submissions")
 }
 
+/** First-instance moderation intake: binds a case to one submitted profile version. */
+model ProfessionalProfileModerationSubmission {
+ caseId String @id @map("case_id") @db.Uuid
+ profileId String @map("profile_id") @db.Uuid
+ profileVersion Int @map("profile_version")
+ submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz(3)
+ @@unique([profileId,profileVersion],map:"profile_submission_version_unique")
+ @@map("professional_profile_moderation_submissions")
+}
+
 /** Append-only audit of sequential offer review. */
 model ProfessionalOfferReviewTransition {
  caseId String @map("case_id") @db.Uuid
