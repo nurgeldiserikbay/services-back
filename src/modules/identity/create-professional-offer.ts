@@ -2,7 +2,7 @@ import {BadRequestException,ConflictException,NotFoundException,UnauthorizedExce
 import {createHash,randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {readAccountMe} from './account-me.js';
-import {parseOfferDelivery,requireKnownCity,type OfferDeliveryMode} from './offer-delivery-scope.js';
+import {GUEST_REQUEST_CONTACTS_JSON,parseOfferDelivery,requireKnownCity,type OfferDeliveryMode} from './offer-delivery-scope.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ROUTE='/v1/me/professional-profiles/:id/offers';
@@ -58,7 +58,7 @@ export async function createProfessionalOfferDraft(db:Pick<PoolClient,'query'>,t
  }
  await requireKnownCity(db,command.cityId);
  const result=await db.query<DraftOfferReceipt>(
-  "INSERT INTO service_offers(id,definition_id,professional_id,title,status,delivery_mode,city_id,contacts) SELECT $1::uuid,ps.service_id,$2::uuid,$3,'DRAFT',$6,$7::uuid,'{}'::jsonb FROM profession_services ps WHERE ps.profession_id=$4::uuid AND ps.service_id=$5::uuid RETURNING id::text,definition_id::text,professional_id::text,title,lower(status::text) AS status,revision",
+  "INSERT INTO service_offers(id,definition_id,professional_id,title,status,delivery_mode,city_id,contacts) SELECT $1::uuid,ps.service_id,$2::uuid,$3,'DRAFT',$6,$7::uuid,'"+GUEST_REQUEST_CONTACTS_JSON+"'::jsonb FROM profession_services ps WHERE ps.profession_id=$4::uuid AND ps.service_id=$5::uuid RETURNING id::text,definition_id::text,professional_id::text,title,lower(status::text) AS status,revision",
   [randomUUID(),command.profileId,command.title,profile.profession_id,command.definitionId,command.deliveryMode,command.cityId]);
  if(result.rows.length!==1||!result.rows[0])throw new ConflictException('Service definition unavailable for profession');
  const receipt=result.rows[0];

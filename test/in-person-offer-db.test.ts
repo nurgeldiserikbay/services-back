@@ -6,6 +6,7 @@ import {ConflictException} from '@nestjs/common';
 import {issueSessionToken} from '../src/modules/identity/session-proof.js';
 import {createProfessionalOfferDraft} from '../src/modules/identity/create-professional-offer.js';
 import {submitOwnOfferModeration} from '../src/modules/identity/submit-professional-offer-moderation.js';
+import {publishedContactMethods} from '../src/modules/offers/public-offer.contract.js';
 import {activateOwnProfessionalOffer} from '../src/modules/identity/offer-activation-readiness.js';
 
 test('in-person offer in a city can be drafted, moderated and published; unknown city is refused',{timeout:30000},async()=>{
@@ -45,6 +46,9 @@ test('in-person offer in a city can be drafted, moderated and published; unknown
   const published=await activateOwnProfessionalOffer(db,auth.token,pepper,profile,draft.id,'"1"',{},'publish');
   assert.equal(published.status,'published');
   assert.deepEqual((await db.query('SELECT status::text FROM service_offers WHERE id=$1',[draft.id])).rows,[{status:'PUBLISHED'}]);
+  // At least one public contact channel (docs/ru/04): requests through Services.
+  const contacts=(await db.query('SELECT contacts FROM service_offers WHERE id=$1',[draft.id])).rows[0].contacts;
+  assert.deepEqual(publishedContactMethods(contacts),['guest_request']);
  }finally{
   await db.query('ROLLBACK').catch(()=>{});await db.end();
  }

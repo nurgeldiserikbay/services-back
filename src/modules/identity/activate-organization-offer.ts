@@ -1,4 +1,4 @@
-import {isActivatableDelivery} from './offer-delivery-scope.js';
+import {isActivatableDelivery,ALLOWED_CONTACTS_SQL} from './offer-delivery-scope.js';
 import {ConflictException,NotFoundException} from '@nestjs/common';
 import type {PoolClient} from 'pg';
 import {lockOrganizationOfferAuthority} from './account-organization-offers.js';
@@ -8,8 +8,8 @@ async function lockAndValidateCorporateActivation(db:Pick<PoolClient,'query'>,to
  const cmd=parseOfferActivation(organizationId,offerId,match,body,action);
  const authority=await lockOrganizationOfferAuthority(db,organizationId,token,pepper,true);
  if(authority.status!=='ACTIVE')throw new ConflictException('Organization must be active');
- const offer=await db.query<{status:string;revision:number;title:string;delivery_mode:string;definition_id:string;location_id:string|null;city_id:string|null;contacts_empty:boolean}>(
-  "SELECT status::text,revision,title,delivery_mode,definition_id::text,location_id::text,city_id::text,contacts='{}'::jsonb AS contacts_empty FROM service_offers WHERE id=$1::uuid AND organization_id=$2::uuid AND professional_id IS NULL FOR UPDATE",[cmd.offerId,cmd.profileId]);
+ const offer=await db.query<{status:string;revision:number;title:string;delivery_mode:string;definition_id:string;location_id:string|null;city_id:string|null;contacts_allowed:boolean}>(
+  "SELECT status::text,revision,title,delivery_mode,definition_id::text,location_id::text,city_id::text,"+ALLOWED_CONTACTS_SQL+" AS contacts_allowed FROM service_offers WHERE id=$1::uuid AND organization_id=$2::uuid AND professional_id IS NULL FOR UPDATE",[cmd.offerId,cmd.profileId]);
  if(offer.rows.length!==1)throw new NotFoundException('Offer unavailable');
  const row=offer.rows[0];
  if(row.status!==(cmd.action==='publish'?'DRAFT':'PAUSED')||row.revision!==cmd.revision)throw new ConflictException('Offer state or revision conflict');
