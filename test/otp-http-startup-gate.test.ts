@@ -71,7 +71,8 @@ test('main startup applies adapter gate before binding network listener',()=>{
  assert.ok(guard>=0&&listen>guard);
  assert.match(source,/app\.get\(OtpDeliveryService,\{strict:false\}\)/);
  const module=readFileSync('src/modules/guest-requests/guest-verification.module.ts','utf8');
- assert.match(module,/new OtpDeliveryService\(\)/);
+ // Provider is chosen centrally from OTP_DELIVERY_MODE (disabled by default).
+ assert.match(module,/new OtpDeliveryService\(createGuestOtpDeliveryPort\(\)\)/);
 });
 
 test('OTP HTTP requires valid and distinct domain encryption/HMAC keys',()=>{

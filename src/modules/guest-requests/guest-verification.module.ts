@@ -6,6 +6,7 @@ import {GuestChallengeVerificationService} from './guest-challenge-verification.
 import {GuestChallengeIssuanceService} from './guest-challenge-issuance.service.js';
 import {GuestOtpDispatchService} from './guest-otp-dispatch.service.js';
 import {OtpDeliveryService} from './otp-delivery.service.js';
+import {createGuestOtpDeliveryPort} from '../../platform/otp/otp-delivery-config.js';
 import {GuestRequestService} from './guest-request.service.js';
 import {GuestVerifiedRequestFlow} from './guest-verified-request.flow.js';
 import {GuestRequestStatusService} from './guest-request-status.service.js';
@@ -25,8 +26,8 @@ import {GuestCompletionService} from '../requests/guest-completion.service.js';
     GuestChallengeProofRepository,GuestChallengeVerificationService,
     GuestChallengeIssuanceService,GuestOtpDispatchService,
     GuestRequestService,GuestVerifiedRequestFlow,GuestRequestStatusService,
-    // No provider is configured until a reviewed KZ-resident adapter is wired.
-    {provide:OtpDeliveryService,useFactory:()=>new OtpDeliveryService()},
+    // Delivery mode comes from OTP_DELIVERY_MODE (disabled by default).
+    {provide:OtpDeliveryService,useFactory:()=>new OtpDeliveryService(createGuestOtpDeliveryPort())},
   ],
   exports:[GuestChallengeVerificationService,GuestChallengeIssuanceService,GuestOtpDispatchService,GuestRequestService,GuestVerifiedRequestFlow,GuestRequestStatusService],
 })
