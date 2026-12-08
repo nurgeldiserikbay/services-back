@@ -153,6 +153,7 @@
     "POST /me/professional-profiles/{id}/offers/{offerId}/publish",
     "POST /me/professional-profiles/{id}/offers/{offerId}/resume",
     "POST /me/professional-profiles/{id}/offers/{offerId}/submit-moderation",
-    "POST /me/professional-profiles/{id}/publish"
+    "POST /me/professional-profiles/{id}/publish",
+    "POST /me/professional-profiles/{id}/submit-moderation"
   ]
 }

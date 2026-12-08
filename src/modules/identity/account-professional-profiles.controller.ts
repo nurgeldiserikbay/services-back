@@ -107,6 +107,15 @@ export class AccountProfessionalProfilesController{
   if(process.env.SERVICES_ENABLE_PROFILE_PUBLISH!=='enabled')throw new NotFoundException('Profile unavailable');
   return this.sessions.publishProfessionalProfile(requireBearerSession(authorization),id,match,body);
  }
+ /** Opens first-instance moderation for the current version; same gate as publication. */
+ @Post(':id/submit-moderation')
+ @Header('Cache-Control','private, no-store')
+ @Header('Pragma','no-cache')
+ @Header('X-Robots-Tag','noindex, nofollow')
+ submitModeration(@Headers('authorization') authorization:unknown,@Param('id') id:unknown,@Headers('if-match') match:unknown,@Body() body:unknown){
+  if(process.env.SERVICES_ENABLE_PROFILE_PUBLISH!=='enabled')throw new NotFoundException('Profile unavailable');
+  return this.sessions.submitProfileModeration(requireBearerSession(authorization),id,match,body);
+ }
  @Get(':id/appealable-rejection')
  @Header('Cache-Control','private, no-store')
  @Header('Pragma','no-cache')

@@ -27,6 +27,19 @@ Regression tests: `test/search-contract-regression.test.ts` and `test/catalog-re
 - TypeScript strict compilation, configuration tests and GitHub Actions CI.
 - No real catalog/search, accounts, OTP, requests or database integration yet. Do not present health as database readiness.
 
+## OTP delivery (2026-12-06)
+
+Account sign-in/sign-up and guest request codes are delivered through one setting, `OTP_DELIVERY_MODE`
+(`src/platform/otp/otp-delivery-config.ts`):
+
+| Mode | Use | Behaviour |
+| --- | --- | --- |
+| `disabled` (default) | any | Fail closed: OTP routes answer 503 |
+| `https-gateway` | staging/production | POST to the SMS/email gateway configured by `OTP_GATEWAY_*` |
+| `dev-outbox` | local only | Codes appended to `OTP_DEV_OUTBOX_FILE`; refused unless `NODE_ENV=development` |
+
+An unknown mode or incomplete gateway configuration stops the process at startup.
+
 ## Local development
 
 Use Node.js 22.12+ and npm:

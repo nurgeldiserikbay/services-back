@@ -1,3 +1,4 @@
+import {isActivatableDelivery,ALLOWED_CONTACTS_SQL} from './offer-delivery-scope.js';
 import {BadRequestException,ConflictException,NotFoundException,UnauthorizedException} from '@nestjs/common';
 import type {PoolClient} from 'pg';
 import {readAccountMe} from './account-me.js';
@@ -20,12 +21,12 @@ async function lockAndValidateOfferActivation(db:Pick<PoolClient,'query'>,token:
   'SELECT status::text,profession_id::text FROM professional_profiles WHERE id=$1::uuid AND person_id=$2::uuid FOR UPDATE',[cmd.profileId,actor.person_id]);
  if(profile.rows.length!==1)throw new NotFoundException('Offer unavailable');
  if(!['DRAFT','PUBLISHED'].includes(profile.rows[0].status))throw new ConflictException('Profile unavailable');
- const offer=await db.query<{status:string;revision:number;title:string;delivery_mode:string;definition_id:string;location_id:string|null;city_id:string|null;contacts_empty:boolean}>(
-  "SELECT status::text,revision,title,delivery_mode,definition_id::text,location_id::text,city_id::text,contacts='{}'::jsonb AS contacts_empty FROM service_offers WHERE id=$1::uuid AND professional_id=$2::uuid AND organization_id IS NULL FOR UPDATE",[cmd.offerId,cmd.profileId]);
+ const offer=await db.query<{status:string;revision:number;title:string;delivery_mode:string;definition_id:string;location_id:string|null;city_id:string|null;contacts_allowed:boolean}>(
+  "SELECT status::text,revision,title,delivery_mode,definition_id::text,location_id::text,city_id::text,"+ALLOWED_CONTACTS_SQL+" AS contacts_allowed FROM service_offers WHERE id=$1::uuid AND professional_id=$2::uuid AND organization_id IS NULL FOR UPDATE",[cmd.offerId,cmd.profileId]);
  if(offer.rows.length!==1)throw new NotFoundException('Offer unavailable');
  const row=offer.rows[0];
  if(row.status!==(cmd.action==='publish'?'DRAFT':'PAUSED')||row.revision!==cmd.revision)throw new ConflictException('Offer state or revision conflict');
- if(row.title.trim().length<3||row.delivery_mode!=='online'||row.location_id!==null||row.city_id!==null||row.contacts_empty!==true)
+ if(row.title.trim().length<3||!isActivatableDelivery(row))
   throw new ConflictException('Offer content outside supported activation scope');
  const evidence=await db.query<{taxonomy_valid:boolean;moderation_blocked:boolean;active_obligations:boolean}>(`
  SELECT EXISTS(SELECT 1 FROM profession_services WHERE profession_id=$1::uuid AND service_id=$2::uuid) AS taxonomy_valid,

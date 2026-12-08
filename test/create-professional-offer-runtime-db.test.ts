@@ -51,7 +51,7 @@ test('PostgreSQL personal offer draft: concurrent replay, ownership and rollback
   assert.deepEqual(first,second);
   assert.equal(first.status,'draft');assert.equal(first.revision,1);
   const saved=await db.query("SELECT status::text,delivery_mode,contacts,organization_id FROM service_offers WHERE professional_id=$1",[profile]);
-  assert.deepEqual(saved.rows,[{status:'DRAFT',delivery_mode:'online',contacts:{},organization_id:null}]);
+  assert.deepEqual(saved.rows,[{status:'DRAFT',delivery_mode:'online',contacts:{methods:['guest_request']},organization_id:null}]);
   await assert.rejects(tx(db,auth.token,{...body,title:'Changed title'},key),ConflictException);
   await assert.rejects(tx(db,other.token,body,key),NotFoundException);
   await assert.rejects(tx(db,auth.token,{...body,definition_id:unrelated},badKey),ConflictException);
