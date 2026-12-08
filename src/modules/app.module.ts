@@ -12,7 +12,8 @@ import { AccountBearerSessionModule } from './identity/account-bearer-session.mo
 import { PersonInboxModule } from './notifications/person-inbox.module.js';
 import { AccountLoginPrivateModule } from './identity/account-login-private.module.js';
 import {PlatformAdminModerationModule} from './admin/admin-moderation.module.js';
+import {PrivateAdminMfaModule} from './admin/admin-mfa-private.module.js';
 import {CompaniesModule} from './companies/companies.module.js';
 
-@Module({ imports: [DatabaseModule, CompaniesModule, CatalogModule, GeographyModule, PublicOfferModule, SellerInboxModule, SellerDecisionHttpModule, ScheduleProposalHttpModule, GuestVerificationModule, AccountBearerSessionModule, PersonInboxModule, AccountLoginPrivateModule, PlatformAdminModerationModule], controllers: [HealthController] })
+@Module({ imports: [DatabaseModule, CompaniesModule, CatalogModule, GeographyModule, PublicOfferModule, SellerInboxModule, SellerDecisionHttpModule, ScheduleProposalHttpModule, GuestVerificationModule, AccountBearerSessionModule, PersonInboxModule, AccountLoginPrivateModule, PlatformAdminModerationModule, PrivateAdminMfaModule], controllers: [HealthController] })
 export class AppModule {}

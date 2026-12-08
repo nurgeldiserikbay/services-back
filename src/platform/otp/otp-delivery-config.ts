@@ -11,6 +11,9 @@ import {
 import {
   AccountOtpTemplateDeliveryAdapter,type PrivateAccountOtpSend,
 } from '../../modules/identity/account-otp-template-delivery.adapter.js';
+import {
+  SmtpGuestOtpDelivery,createSmtpMailer,smtpAccountOtpSend,smtpOtpConfig,
+} from './smtp-otp-delivery.js';
 
 /**
  * Single place that decides how OTP codes leave the backend.
@@ -19,21 +22,24 @@ import {
  *  - `disabled` (default): fail closed, every OTP route answers 503.
  *  - `https-gateway`: production. Codes are POSTed to a reviewed SMS/email
  *    gateway (see OtpHttpsGatewayAdapter for the wire contract).
+ *  - `smtp`: pilot email delivery through any SMTP relay (SMTP_URL,
+ *    SMTP_FROM). Email codes only; SMS answers 503 until an SMS provider is
+ *    wired, so phone sign-in must stay off in this mode.
  *  - `dev-outbox`: local development only. Codes are appended as JSON lines
  *    to OTP_DEV_OUTBOX_FILE. Refused unless NODE_ENV=development.
  *
  * An unknown mode or an incomplete configuration throws at startup instead of
  * silently falling back, so a misconfigured deployment never boots half-working.
  */
-export type OtpDeliveryMode='disabled'|'https-gateway'|'dev-outbox';
+export type OtpDeliveryMode='disabled'|'https-gateway'|'smtp'|'dev-outbox';
 type Env=Readonly<Record<string,string|undefined>>;
 
 export const DEFAULT_DEV_OUTBOX_FILE='/tmp/services-dev-otp.jsonl';
 
 export function resolveOtpDeliveryMode(env:Env):OtpDeliveryMode{
   const mode=(env.OTP_DELIVERY_MODE??'disabled').trim()||'disabled';
-  if(mode!=='disabled'&&mode!=='https-gateway'&&mode!=='dev-outbox')
-    throw new Error('OTP_DELIVERY_MODE must be disabled, https-gateway or dev-outbox');
+  if(mode!=='disabled'&&mode!=='https-gateway'&&mode!=='smtp'&&mode!=='dev-outbox')
+    throw new Error('OTP_DELIVERY_MODE must be disabled, https-gateway, smtp or dev-outbox');
   if(mode==='dev-outbox'&&env.NODE_ENV!=='development')
     throw new Error('OTP_DELIVERY_MODE=dev-outbox is allowed only with NODE_ENV=development');
   return mode;
@@ -75,6 +81,10 @@ function appendDevOutbox(file:string,entry:Record<string,string>):void{
 export function createGuestOtpDeliveryPort(env:Env=process.env):OtpDeliveryPort{
   const mode=resolveOtpDeliveryMode(env);
   if(mode==='dev-outbox')return new DevOutboxOtpDelivery(env.OTP_DEV_OUTBOX_FILE||DEFAULT_DEV_OUTBOX_FILE);
+  if(mode==='smtp'){
+    const config=smtpOtpConfig(env);
+    return new SmtpGuestOtpDelivery(createSmtpMailer(config),config);
+  }
   if(mode==='https-gateway'){
     const config=gatewayConfig(env);
     return new OtpHttpsGatewayAdapter({
@@ -108,6 +118,14 @@ export function createAccountOtpDeliveryPort(
       return {accepted:true,providerRef:'dev_outbox_only'};
     };
     return new AccountOtpTemplateDeliveryAdapter(send,deliveryKey);
+  }
+  if(mode==='smtp'){
+    const config=smtpOtpConfig(env);
+    let key:Buffer;
+    try{key=requireSecret(env.OTP_SMTP_IDEMPOTENCY_KEY);}
+    catch{throw new Error('OTP_SMTP_IDEMPOTENCY_KEY must be a base64 32-byte secret');}
+    return new AccountOtpTemplateDeliveryAdapter(
+      smtpAccountOtpSend(createSmtpMailer(config),config),key);
   }
   const config=gatewayConfig(env);
   const url=new URL(config.accountEndpoint);

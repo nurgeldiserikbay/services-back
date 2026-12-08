@@ -21,23 +21,26 @@
     "monitor:receiver:send:staging": "tsx scripts/send-receiver-monitor-staging.ts",
     "db:prune:guest-network": "tsx scripts/prune-guest-otp-network.ts",
     "worker:in-app:once": "tsx scripts/process-in-app-notifications.ts",
-    "monitor:in-app:once": "tsx scripts/check-in-app-worker-health.ts"
+    "monitor:in-app:once": "tsx scripts/check-in-app-worker-health.ts",
+    "admin:staff": "tsx scripts/admin-staff.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.2.0",
     "@nestjs/core": "^12.2.0",
     "@nestjs/platform-express": "^12.2.0",
-    "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2",
+    "@prisma/client": "6.19.3",
+    "nodemailer": "^10.6.4",
     "pg": "^8.16.3",
-    "@prisma/client": "6.19.3"
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "tsx": "^4.20.0",
-    "typescript": "^5.9.0",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.15.5",
-    "prisma": "6.19.3"
+    "prisma": "6.19.3",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
   },
   "overrides": {
     "deepmerge-ts": "^8.0.2",

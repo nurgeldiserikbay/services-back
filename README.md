@@ -36,9 +36,27 @@ Account sign-in/sign-up and guest request codes are delivered through one settin
 | --- | --- | --- |
 | `disabled` (default) | any | Fail closed: OTP routes answer 503 |
 | `https-gateway` | staging/production | POST to the SMS/email gateway configured by `OTP_GATEWAY_*` |
+| `smtp` | pilot | Email codes through any SMTP relay (`SMTP_URL`, `SMTP_FROM`, `OTP_SMTP_IDEMPOTENCY_KEY`); SMS answers 503, so keep phone sign-in off |
 | `dev-outbox` | local only | Codes appended to `OTP_DEV_OUTBOX_FILE`; refused unless `NODE_ENV=development` |
 
 An unknown mode or incomplete gateway configuration stops the process at startup.
+
+## Platform staff and admin sign-in (2026-12-08)
+
+Staff sign in to services-admin with an email code (normal account sign-in) and then a code from an
+authenticator app. Provision staff with `npm run admin:staff` (needs `DATABASE_URL`, `ADMIN_TOTP_KEYS`):
+
+```bash
+npm run admin:staff -- add person@example.kz owner     # the person signs in on the site once first
+#   -> prints a secret + otpauth:// link; scan it in Google Authenticator / 1Password / Aegis
+npm run admin:staff -- activate person@example.kz 123456
+npm run admin:staff -- list | reset-totp <email> | disable <email>
+```
+
+Every staff member gets the shared moderation-queue grant. `GET /v1/admin/moderation/queue` lists open
+cases and who holds them; `POST /v1/admin/moderation/cases/{id}/claim` takes a free case, which issues the
+usual per-case grant (auditors cannot take cases). Enable `SERVICES_ENABLE_ADMIN_MFA_PRIVATE_HTTP` with
+`ADMIN_MFA_BFF_KEY` and `ADMIN_TOTP_KEYS`; admin sessions last 15 minutes.
 
 ## Local development
 
