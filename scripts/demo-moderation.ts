@@ -20,6 +20,7 @@ import {Client} from 'pg';
 import {issueAdminSessionToken} from '../src/modules/admin/admin-session-token.js';
 import {decideProfessionalModerationCase} from '../src/modules/admin/admin-professional-decision.js';
 import {advanceOfferModerationCase,decideOfferModerationCase} from '../src/modules/admin/admin-offer-decision.js';
+import {decideOrganizationModerationCase} from '../src/modules/admin/admin-organization-decision.js';
 
 if(process.env.NODE_ENV!=='development'||process.env.SERVICES_LOCAL_DEMO!=='explicit-opt-in'){
  console.error('demo-moderation: refused. Set NODE_ENV=development and SERVICES_LOCAL_DEMO=explicit-opt-in (local demo only).');
@@ -47,7 +48,7 @@ async function openCases(db:Client):Promise<OpenCase[]>{
   FROM platform_moderation_cases c
   LEFT JOIN professional_profile_moderation_submissions p ON p.case_id=c.id
   LEFT JOIN professional_offer_moderation_submissions o ON o.case_id=c.id
-  WHERE c.state<>'closed' AND c.subject_kind IN ('professional','offer')
+  WHERE c.state<>'closed' AND c.subject_kind IN ('professional','offer','organization')
   ORDER BY c.created_at`);
  return rows.rows;
 }
@@ -64,20 +65,22 @@ async function demoOperator(db:Client,scope:string):Promise<{token:string;pepper
 }
 
 async function decide(db:Client,item:OpenCase,decision:'APPROVE'|'REJECT'){
- if(item.version===null)throw new Error('case '+item.id+' has no submission row');
+ if(item.version===null&&item.subject_kind!=='organization')throw new Error('case '+item.id+' has no submission row');
  const [kind,resourceId]=item.resource_scope.split(':');
  await db.query('BEGIN');
  try{
   const {token,pepper}=await demoOperator(db,item.resource_scope);
-  if(kind==='professional'){
-   await decideProfessionalModerationCase(db as never,token,pepper,item.id,{profile_id:resourceId,profile_version:item.version,decision});
+  if(kind==='organization'){
+   await decideOrganizationModerationCase(db as never,token,pepper,item.id,{organization_id:resourceId,decision});
+  }else if(kind==='professional'){
+   await decideProfessionalModerationCase(db as never,token,pepper,item.id,{profile_id:resourceId,profile_version:item.version!,decision});
   }else if(kind==='offer'){
    const states=item.state==='triage'?['in_review','decision']:item.state==='in_review'?['decision']:[];
-   for(const state of states)await advanceOfferModerationCase(db as never,token,pepper,item.id,{offer_id:resourceId,offer_revision:item.version,state});
-   await decideOfferModerationCase(db as never,token,pepper,item.id,{offer_id:resourceId,offer_revision:item.version,decision});
+   for(const state of states)await advanceOfferModerationCase(db as never,token,pepper,item.id,{offer_id:resourceId,offer_revision:item.version!,state});
+   await decideOfferModerationCase(db as never,token,pepper,item.id,{offer_id:resourceId,offer_revision:item.version!,decision});
   }else throw new Error('unsupported scope '+item.resource_scope);
   await db.query('COMMIT');
-  console.log(decision+' '+item.resource_scope+' v'+item.version+' (case '+item.id+')');
+  console.log(decision+' '+item.resource_scope+(item.version===null?'':' v'+item.version)+' (case '+item.id+')');
  }catch(error){
   await db.query('ROLLBACK');
   throw error;
@@ -92,7 +95,7 @@ async function main(){
   const cases=await openCases(db);
   if(command==='list'||!command){
    if(!cases.length)console.log('No open moderation cases.');
-   for(const c of cases)console.log(c.id+'  '+c.subject_kind.padEnd(12)+' '+c.state.padEnd(9)+' '+c.resource_scope+' v'+c.version);
+   for(const c of cases)console.log(c.id+'  '+c.subject_kind.padEnd(12)+' '+c.state.padEnd(9)+' '+c.resource_scope+(c.version===null?'':' v'+c.version));
   }else if(command==='approve-all'){
    for(const c of cases)await decide(db,c,'APPROVE');
   }else if(DECISION.has(command.toUpperCase())&&caseId){
